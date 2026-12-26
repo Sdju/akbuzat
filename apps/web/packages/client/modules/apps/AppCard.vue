@@ -1,0 +1,362 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import type { AppStatus } from "@akbuzat/core/modules/protocol/index.ts";
+import { copyToClipboard, formatRemainingMs } from "../../common/format.ts";
+import { UiBadge } from "../ui/UiBadge/index.ts";
+import { UiButton } from "../ui/UiButton/index.ts";
+import { UiCard } from "../ui/UiCard/index.ts";
+import { UiControl } from "../ui/UiControl/index.ts";
+import { UiField } from "../ui/UiField/index.ts";
+import { UiHeading } from "../ui/UiHeading/index.ts";
+import { UiHint } from "../ui/UiHint/index.ts";
+import { UiInline } from "../ui/UiInline/index.ts";
+import { UiStatusDot } from "../ui/UiStatusDot/index.ts";
+import { AppIcon } from "../ui/icons/index.ts";
+
+const TTL_PRESETS = [
+  { label: "1 мин", sec: "60" },
+  { label: "5 мин", sec: "300" },
+  { label: "15 мин", sec: "900" },
+  { label: "1 час", sec: "3600" },
+];
+
+const props = defineProps<{
+  app: AppStatus;
+  busyId: string | null;
+}>();
+
+const emit = defineEmits<{
+  start: [id: string];
+  stop: [id: string];
+  hold: [payload: { appId: string; reason: string; ttl: number }];
+  renew: [payload: { appId: string; leaseId: string }];
+  release: [payload: { appId: string; leaseId: string }];
+}>();
+
+const showHoldForm = ref(false);
+const holdReason = ref("Операторское удержание");
+const holdTtl = ref("300");
+const copiedUrl = ref(false);
+
+const url = () => `https://${props.app.id}.ak.localhost:8443/`;
+
+function leaseProgress(remainingMs: number, ttlSec: number): number {
+  if (ttlSec <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((remainingMs / (ttlSec * 1000)) * 100)));
+}
+
+async function copyAppUrl() {
+  if (await copyToClipboard(url())) {
+    copiedUrl.value = true;
+    setTimeout(() => {
+      copiedUrl.value = false;
+    }, 1500);
+  }
+}
+
+function submitHold() {
+  const ttl = Math.min(3600, Math.max(1, Number(holdTtl.value) || 60));
+  emit("hold", {
+    appId: props.app.id,
+    reason: holdReason.value.trim() || "Hold",
+    ttl,
+  });
+  showHoldForm.value = false;
+}
+</script>
+
+<template>
+  <UiCard>
+    <div class="app-header">
+      <div class="app-identity">
+        <UiInline :gap="2" wrap>
+          <UiStatusDot :tone="app.running ? 'success' : 'muted'" :size="9" />
+          <UiHeading as="h2" size="md">{{ app.id }}</UiHeading>
+          <UiBadge :tone="app.running ? 'success' : 'neutral'">
+            {{ app.running ? "Запущено" : "Остановлено" }}
+          </UiBadge>
+        </UiInline>
+        <div class="app-url-row">
+          <a
+            :href="url()"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="app-url"
+            title="Открыть приложение в новой вкладке"
+          >
+            {{ url() }}
+          </a>
+          <button
+            type="button"
+            class="icon-mini"
+            :title="copiedUrl ? 'Адрес скопирован' : 'Скопировать адрес'"
+            @click="copyAppUrl"
+          >
+            <AppIcon :name="copiedUrl ? 'check' : 'copy'" />
+          </button>
+        </div>
+      </div>
+
+      <UiInline :gap="2" wrap>
+        <UiButton size="sm" appearance="quiet" :href="url()" title="Открыть через Caddy">
+          <AppIcon name="external-link" />
+          <span>Открыть</span>
+        </UiButton>
+        <UiButton
+          v-if="!app.running"
+          size="sm"
+          appearance="solid"
+          tone="accent"
+          :busy="busyId === app.id"
+          @click="emit('start', app.id)"
+        >
+          <AppIcon name="play" />
+          <span>Запустить</span>
+        </UiButton>
+        <UiButton
+          v-else
+          size="sm"
+          tone="danger"
+          :busy="busyId === app.id"
+          @click="
+            showHoldForm = false;
+            emit('stop', app.id);
+          "
+        >
+          <AppIcon name="square" />
+          <span>Остановить</span>
+        </UiButton>
+      </UiInline>
+    </div>
+
+    <div class="leases-section">
+      <UiInline justify="between" wrap>
+        <span class="section-label">Удержания ({{ app.leases?.length ?? 0 }})</span>
+        <UiButton
+          v-if="app.running"
+          size="sm"
+          appearance="quiet"
+          @click="showHoldForm = !showHoldForm"
+        >
+          <AppIcon :name="showHoldForm ? 'chevron-up' : 'plus'" />
+          <span>{{ showHoldForm ? "Скрыть форму" : "Добавить удержание" }}</span>
+        </UiButton>
+      </UiInline>
+
+      <div v-if="app.leases?.length" class="lease-list">
+        <div v-for="lease in app.leases" :key="lease.id" class="lease-row">
+          <div class="lease-meta">
+            <span class="lease-reason">{{ lease.reason }}</span>
+            <div class="lease-sub-row">
+              <span class="lease-sub">
+                TTL {{ lease.ttl }}с · осталось {{ formatRemainingMs(lease.remainingMs) }}
+              </span>
+              <div class="lease-bar" aria-hidden="true">
+                <div
+                  class="lease-bar-fill"
+                  :style="{ width: `${leaseProgress(lease.remainingMs, lease.ttl)}%` }"
+                />
+              </div>
+            </div>
+          </div>
+          <UiInline :gap="1">
+            <UiButton
+              size="sm"
+              appearance="quiet"
+              :busy="busyId === `renew:${lease.id}`"
+              @click="emit('renew', { appId: app.id, leaseId: lease.id })"
+            >
+              Продлить
+            </UiButton>
+            <UiButton
+              size="sm"
+              appearance="quiet"
+              tone="danger"
+              :busy="busyId === `release:${lease.id}`"
+              @click="emit('release', { appId: app.id, leaseId: lease.id })"
+            >
+              Снять
+            </UiButton>
+          </UiInline>
+        </div>
+      </div>
+      <UiHint v-else>
+        {{
+          app.running
+            ? "Активных удержаний нет — процесс остановится по правилам lifetime."
+            : "Запустите приложение, чтобы создать удержание."
+        }}
+      </UiHint>
+
+      <form v-if="app.running && showHoldForm" class="hold-box" @submit.prevent="submitHold">
+        <div class="hold-form">
+          <UiField v-slot="{ control }" label="Причина удержания">
+            <UiControl
+              v-bind="control"
+              v-model="holdReason"
+              placeholder="Например: Сборка проекта"
+            />
+          </UiField>
+          <UiField v-slot="{ control }" label="TTL (1–3600 с)">
+            <UiControl v-bind="control" v-model="holdTtl" type="number" min="1" max="3600" mono />
+          </UiField>
+          <div class="hold-submit">
+            <UiButton
+              type="submit"
+              size="sm"
+              appearance="solid"
+              tone="accent"
+              :busy="busyId === `hold:${app.id}`"
+            >
+              <AppIcon name="lock" />
+              <span>Удержать</span>
+            </UiButton>
+          </div>
+        </div>
+        <UiInline :gap="1" wrap>
+          <span class="preset-label">Быстро:</span>
+          <UiButton
+            v-for="preset in TTL_PRESETS"
+            :key="preset.sec"
+            size="sm"
+            shape="pill"
+            :active="holdTtl === preset.sec"
+            @click="holdTtl = preset.sec"
+          >
+            {{ preset.label }}
+          </UiButton>
+        </UiInline>
+      </form>
+    </div>
+  </UiCard>
+</template>
+
+<style scoped>
+.app-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.app-identity {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.app-url-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.app-url {
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-url:hover {
+  color: var(--accent);
+}
+.icon-mini {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: var(--r-sm);
+  color: var(--faint);
+}
+.icon-mini:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.leases-section {
+  display: grid;
+  gap: var(--sp-2);
+  padding-top: var(--sp-3);
+  border-top: 1px solid var(--line);
+}
+.section-label {
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}
+.lease-list {
+  display: grid;
+  gap: var(--sp-2);
+}
+.lease-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+  flex-wrap: wrap;
+}
+.lease-meta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+.lease-reason {
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+.lease-sub-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+.lease-sub {
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  font-family: var(--mono);
+}
+.lease-bar {
+  width: 88px;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--bg-4);
+  overflow: hidden;
+}
+.lease-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width var(--t-base);
+}
+.hold-box {
+  display: grid;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+}
+.hold-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 132px auto;
+  gap: var(--sp-2);
+  align-items: end;
+}
+.hold-submit {
+  display: flex;
+}
+.preset-label {
+  font-size: var(--fs-2xs);
+  color: var(--faint);
+}
+@media (max-width: 680px) {
+  .hold-form {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

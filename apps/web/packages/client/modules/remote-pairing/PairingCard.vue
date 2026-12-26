@@ -30,6 +30,8 @@ const profileName = ref("");
 const invitationText = ref("");
 const copiedKey = ref(false);
 const copiedCmd = ref(false);
+const confirmRegen = ref(false);
+const confirmRemoveId = ref<string | null>(null);
 const error = ref("");
 const info = ref("");
 const scanning = ref(false);
@@ -138,7 +140,21 @@ onBeforeUnmount(stopCamera);
           <AppIcon name="key-round" />
           <UiHeading as="h2" size="sm">Ключ этого устройства (X25519)</UiHeading>
         </UiInline>
-        <UiButton size="sm" appearance="quiet" tone="danger" @click="regenerateIdentity">
+        <UiInline v-if="confirmRegen" :gap="1">
+          <UiButton
+            size="sm"
+            appearance="solid"
+            tone="danger"
+            @click="
+              regenerateIdentity();
+              confirmRegen = false;
+            "
+          >
+            Сбросить ключ
+          </UiButton>
+          <UiButton size="sm" appearance="quiet" @click="confirmRegen = false">Отмена</UiButton>
+        </UiInline>
+        <UiButton v-else size="sm" appearance="quiet" tone="danger" @click="confirmRegen = true">
           Перегенерировать
         </UiButton>
       </UiInline>
@@ -169,12 +185,13 @@ onBeforeUnmount(stopCamera);
     <UiCard>
       <UiHeading as="h2" size="sm">Добавить ПК по приглашению или QR</UiHeading>
       <form class="invite-form" @submit.prevent="submitInvitation">
-        <UiField label="Имя ПК (для списка)">
-          <UiControl v-model="profileName" placeholder="Рабочий ноутбук" />
+        <UiField v-slot="{ control }" label="Имя ПК (для списка)">
+          <UiControl v-bind="control" v-model="profileName" placeholder="Рабочий ноутбук" />
         </UiField>
 
-        <UiField label="JSON-приглашение { hub, route, public }" required>
+        <UiField v-slot="{ control }" label="JSON-приглашение { hub, route, public }" required>
           <UiControl
+            v-bind="control"
             v-model="invitationText"
             as="textarea"
             rows="3"
@@ -231,12 +248,27 @@ onBeforeUnmount(stopCamera);
               <UiBadge mono>route {{ shortKey(profile.invitation.route, 8, 6) }}</UiBadge>
             </UiInline>
           </button>
+          <UiInline v-if="confirmRemoveId === profile.id" :gap="1">
+            <UiButton
+              size="sm"
+              appearance="solid"
+              tone="danger"
+              @click="
+                removeRemoteProfile(profile.id);
+                confirmRemoveId = null;
+              "
+            >
+              Удалить
+            </UiButton>
+            <UiButton size="sm" appearance="quiet" @click="confirmRemoveId = null">Отмена</UiButton>
+          </UiInline>
           <UiButton
+            v-else
             size="sm"
             shape="icon"
             tone="danger"
             title="Удалить профиль"
-            @click="removeRemoteProfile(profile.id)"
+            @click="confirmRemoveId = profile.id"
           >
             <AppIcon name="trash-2" />
           </UiButton>
@@ -250,6 +282,7 @@ onBeforeUnmount(stopCamera);
 .pairing-grid {
   display: grid;
   gap: var(--sp-3);
+  min-width: 0;
 }
 .key-box {
   display: flex;

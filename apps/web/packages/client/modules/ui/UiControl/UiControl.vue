@@ -31,9 +31,24 @@ function onInput(event: Event) {
 
 <style scoped>
 .ui-control {
+  min-width: 0;
   background: var(--bg-sunken);
   color: var(--text);
   font-size: var(--fs-sm);
+}
+input.ui-control,
+select.ui-control {
+  min-height: var(--control-h);
+}
+textarea.ui-control {
+  line-height: 1.5;
+}
+.ui-control[aria-invalid="true"] {
+  border-color: var(--err);
+}
+.ui-control:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 .mono {
   font-family: var(--mono);

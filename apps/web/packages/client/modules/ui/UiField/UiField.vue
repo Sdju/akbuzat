@@ -31,6 +31,7 @@ const control = computed(() => ({
 .ui-field {
   display: grid;
   gap: 6px;
+  min-width: 0;
 }
 .field-label {
   color: var(--muted);

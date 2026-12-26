@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import type { OperatorSession } from "@akbuzat/core/modules/protocol/index.ts";
+import { copyToClipboard } from "../../common/format.ts";
 import {
   fetchOperatorSession,
   loginOperator,
@@ -9,6 +10,7 @@ import {
 } from "../../modules/operator-api/index.ts";
 import { ThemeSwitcher } from "../../modules/theme/index.ts";
 import { UiBadge } from "../../modules/ui/UiBadge/index.ts";
+import { UiBrandLogo } from "../../modules/ui/UiBrandLogo/index.ts";
 import { UiButton } from "../../modules/ui/UiButton/index.ts";
 import { UiCard } from "../../modules/ui/UiCard/index.ts";
 import { UiControl } from "../../modules/ui/UiControl/index.ts";
@@ -26,8 +28,11 @@ const session = ref<OperatorSession | null>(null);
 const loading = ref(true);
 const daemonError = ref("");
 const tokenInput = ref("");
+const showToken = ref(false);
 const loggingIn = ref(false);
 const loginError = ref("");
+const copiedCmd = ref(false);
+const copiedRuntime = ref(false);
 let timer: ReturnType<typeof setInterval> | undefined;
 
 const navItems = [
@@ -35,8 +40,13 @@ const navItems = [
   { to: "/services", label: "Сервисы", icon: "wrench" },
   { to: "/events", label: "События", icon: "activity" },
   { to: "/clients", label: "Клиенты и QR", icon: "smartphone" },
-  { to: "/rpc", label: "RPC и схема", icon: "terminal" },
+  { to: "/rpc", label: "API-песочница", icon: "terminal" },
 ];
+
+const tokenCommand = computed(() => {
+  const dir = session.value?.runtimeDir || "$AKBUZAT_RUNTIME";
+  return `cat "${dir}/client.json"`;
+});
 
 async function refreshSession() {
   try {
@@ -57,6 +67,7 @@ async function handleLogin() {
   try {
     await loginOperator(tokenInput.value);
     tokenInput.value = "";
+    showToken.value = false;
     await refreshSession();
   } catch (err) {
     loginError.value = err instanceof Error ? err.message : String(err);
@@ -68,6 +79,21 @@ async function handleLogin() {
 async function handleLogout() {
   await logoutOperator();
   await refreshSession();
+}
+
+async function copyTokenCommand() {
+  copiedCmd.value = await copyToClipboard(tokenCommand.value);
+  setTimeout(() => {
+    copiedCmd.value = false;
+  }, 1500);
+}
+
+async function copyRuntimePath() {
+  if (!session.value?.runtimeDir) return;
+  copiedRuntime.value = await copyToClipboard(session.value.runtimeDir);
+  setTimeout(() => {
+    copiedRuntime.value = false;
+  }, 1500);
 }
 
 onMounted(() => {
@@ -84,11 +110,10 @@ onBeforeUnmount(() => {
   <div class="shell">
     <header class="topbar">
       <UiInline :gap="3">
-        <a href="/" class="brand">
-          <img src="/favicon.svg" alt="" width="24" height="24" />
-          <span>akbuzat</span>
+        <RouterLink to="/" class="brand">
+          <UiBrandLogo :height="24" />
           <span class="role-label">operator</span>
-        </a>
+        </RouterLink>
         <UiBadge
           :tone="session ? 'success' : 'danger'"
           :title="daemonError || session?.runtimeDir || ''"
@@ -112,20 +137,32 @@ onBeforeUnmount(() => {
 
     <div class="body">
       <aside v-if="session?.authenticated" class="sidebar" aria-label="Навигация оператора">
-        <RouterLink
-          v-for="item in navItems"
-          :key="item.to"
-          :to="item.to"
-          class="nav-link"
-          :class="{ active: route.path === item.to }"
-        >
-          <AppIcon :name="item.icon" />
-          <span>{{ item.label }}</span>
-        </RouterLink>
+        <nav class="nav-list">
+          <RouterLink
+            v-for="item in navItems"
+            :key="item.to"
+            :to="item.to"
+            class="nav-link"
+            :class="{ active: route.path === item.to }"
+          >
+            <AppIcon :name="item.icon" />
+            <span>{{ item.label }}</span>
+          </RouterLink>
+        </nav>
 
         <div v-if="session.runtimeDir" class="runtime-info">
-          <span class="runtime-label">AKBUZAT_RUNTIME</span>
-          <code class="runtime-path">{{ session.runtimeDir }}</code>
+          <UiInline justify="between">
+            <span class="runtime-label">AKBUZAT_RUNTIME</span>
+            <button
+              type="button"
+              class="runtime-copy"
+              :title="copiedRuntime ? 'Скопировано' : 'Скопировать путь'"
+              @click="copyRuntimePath"
+            >
+              <AppIcon :name="copiedRuntime ? 'check' : 'copy'" />
+            </button>
+          </UiInline>
+          <code class="runtime-path" :title="session.runtimeDir">{{ session.runtimeDir }}</code>
         </div>
       </aside>
 
@@ -134,12 +171,15 @@ onBeforeUnmount(() => {
           <UiSpinner v-if="loading" label="Подключение к демону Akbuzat…" />
 
           <UiCard v-else-if="!session" tone="danger" class="auth-card">
-            <UiHeading as="h1" size="lg">Демон Akbuzat недоступен</UiHeading>
+            <UiInline :gap="2">
+              <AppIcon name="alert-circle" />
+              <UiHeading as="h1" size="lg">Демон Akbuzat недоступен</UiHeading>
+            </UiInline>
             <UiMessage tone="danger">{{ daemonError }}</UiMessage>
             <UiHint>
-              Запустите демон (`scripts/run "$AKBUZAT_RUNTIME"`) и откройте интерфейс напрямую на
-              адресе демона (`https://ui.ak.localhost:8443/`) либо передайте `AKBUZAT_RUNTIME` в `vp
-              dev`.
+              Запустите демон командой <code>scripts/run "$AKBUZAT_RUNTIME"</code> и откройте панель
+              на <code>https://ui.ak.localhost:8443/</code> (или передайте
+              <code>AKBUZAT_RUNTIME</code> в <code>vp dev</code>).
             </UiHint>
             <div>
               <UiButton size="sm" @click="refreshSession">
@@ -150,23 +190,53 @@ onBeforeUnmount(() => {
           </UiCard>
 
           <UiCard v-else-if="!session.authenticated" class="auth-card">
-            <UiHeading as="h1" size="lg">Вход оператора</UiHeading>
+            <UiInline :gap="2">
+              <UiBrandLogo variant="mark" :height="28" />
+              <UiHeading as="h1" size="lg">Вход оператора</UiHeading>
+            </UiInline>
             <UiHint>
-              Введите операторский токен из <code>{{ session.runtimeDir }}/client.json</code>. Демон
-              установит защищённую HttpOnly SameSite=Strict сессию, не сохраняя секрет в JS.
+              Скопируйте поле <code>token</code> из локального файла
+              <code>{{ session.runtimeDir || "$AKBUZAT_RUNTIME" }}/client.json</code>. Сессия
+              сохранится в защищённой <code>HttpOnly</code> cookie.
             </UiHint>
+
+            <div class="cmd-box">
+              <code class="cmd-text">{{ tokenCommand }}</code>
+              <UiButton
+                size="sm"
+                appearance="quiet"
+                title="Скопировать команду"
+                @click="copyTokenCommand"
+              >
+                <AppIcon :name="copiedCmd ? 'check' : 'copy'" />
+                <span>{{ copiedCmd ? "Скопировано" : "Команда" }}</span>
+              </UiButton>
+            </div>
+
             <form class="login-form" @submit.prevent="handleLogin">
-              <UiField label="Токен оператора" required>
-                <UiControl
-                  v-model="tokenInput"
-                  type="password"
-                  mono
-                  autocomplete="current-password"
-                  placeholder="64 hex-символа из client.json"
-                />
+              <UiField v-slot="{ control }" label="Токен оператора" :error="loginError" required>
+                <div class="secret-row">
+                  <UiControl
+                    v-bind="control"
+                    v-model="tokenInput"
+                    :type="showToken ? 'text' : 'password'"
+                    mono
+                    autocomplete="current-password"
+                    placeholder="64 hex-символа из client.json"
+                  />
+                  <UiButton
+                    shape="icon"
+                    appearance="outline"
+                    :title="showToken ? 'Скрыть токен' : 'Показать токен'"
+                    @click="showToken = !showToken"
+                  >
+                    <AppIcon :name="showToken ? 'eye-off' : 'eye'" />
+                  </UiButton>
+                </div>
               </UiField>
-              <UiMessage v-if="loginError" tone="danger">{{ loginError }}</UiMessage>
-              <div>
+
+              <UiInline justify="between" wrap>
+                <UiHint as="span">Защищает локальный API от других вкладок</UiHint>
                 <UiButton
                   type="submit"
                   appearance="solid"
@@ -177,7 +247,7 @@ onBeforeUnmount(() => {
                   <AppIcon name="lock" />
                   <span>Войти</span>
                 </UiButton>
-              </div>
+              </UiInline>
             </form>
           </UiCard>
 
@@ -223,26 +293,38 @@ onBeforeUnmount(() => {
 }
 .body {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: 232px minmax(0, 1fr);
   min-height: 0;
+  min-width: 0;
 }
 .sidebar {
-  width: 224px;
+  position: sticky;
+  top: 49px;
+  height: calc(100dvh - 49px);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-1);
+  gap: var(--sp-2);
   padding: var(--sp-3);
   border-right: 1px solid var(--line);
   background: var(--bg);
+  min-width: 0;
+  overflow-y: auto;
+}
+.nav-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .nav-link {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
+  padding: 9px var(--sp-3);
   border-radius: var(--r-md);
   color: var(--muted);
   font-size: var(--fs-xs);
+  white-space: nowrap;
   transition:
     background var(--t-fast),
     color var(--t-fast);
@@ -256,6 +338,16 @@ onBeforeUnmount(() => {
   color: var(--text);
   font-weight: 500;
 }
+.nav-link.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 2.5px;
+  border-radius: var(--r-full);
+  background: var(--accent);
+}
 .runtime-info {
   margin-top: auto;
   padding: var(--sp-2) var(--sp-3);
@@ -268,6 +360,17 @@ onBeforeUnmount(() => {
   font-size: var(--fs-2xs);
   letter-spacing: var(--track-label);
 }
+.runtime-copy {
+  display: inline-flex;
+  align-items: center;
+  color: var(--faint);
+  padding: 2px;
+  border-radius: var(--r-sm);
+}
+.runtime-copy:hover {
+  color: var(--text);
+  background: var(--hover);
+}
 .runtime-path {
   font-family: var(--mono);
   font-size: var(--fs-2xs);
@@ -276,6 +379,7 @@ onBeforeUnmount(() => {
 }
 .main {
   padding: var(--sp-5);
+  min-width: 0;
   overflow-x: hidden;
 }
 .main.centered {
@@ -284,28 +388,65 @@ onBeforeUnmount(() => {
 }
 .container {
   width: 100%;
-  max-width: 980px;
+  max-width: 1040px;
   margin: 0 auto;
+  min-width: 0;
 }
 .auth-card {
-  max-width: 460px;
+  max-width: 500px;
   margin: 0 auto;
+}
+.cmd-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+  min-width: 0;
+}
+.cmd-text {
+  font-family: var(--mono);
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+  overflow-x: auto;
+  white-space: nowrap;
 }
 .login-form {
   display: grid;
   gap: var(--sp-3);
 }
+.secret-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--sp-2);
+  align-items: center;
+}
 @media (max-width: 820px) {
   .body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .sidebar {
-    width: auto;
-    flex-direction: row;
-    overflow-x: auto;
+    position: static;
+    height: auto;
     border-right: 0;
     border-bottom: 1px solid var(--line);
-    padding: var(--sp-2);
+    padding: var(--sp-2) var(--sp-3);
+  }
+  .nav-list {
+    flex-direction: row;
+    overflow-x: auto;
+    gap: var(--sp-1);
+  }
+  .nav-link.active::before {
+    left: 10px;
+    right: 10px;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    height: 2px;
   }
   .runtime-info {
     display: none;

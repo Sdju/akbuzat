@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import type { PeerInvitation } from "@akbuzat/core/modules/protocol/index.ts";
-import { REMOTE_PERMISSION_TEMPLATES } from "@akbuzat/core/modules/protocol/index.ts";
-import { copyToClipboard } from "../../common/format.ts";
+import { computed, ref, watch } from "vue";
+import {
+  AkbuzatRpcError,
+  describeRpcError,
+  isHex64,
+  isValidAkbuzatId,
+  validateHubUrl,
+  type PeerInvitation,
+} from "@akbuzat/core/modules/protocol/index.ts";
 import { pairClient } from "../operator-api/index.ts";
-import { UiBadge } from "../ui/UiBadge/index.ts";
 import { UiButton } from "../ui/UiButton/index.ts";
 import { UiCard } from "../ui/UiCard/index.ts";
 import { UiControl } from "../ui/UiControl/index.ts";
@@ -14,6 +18,15 @@ import { UiHint } from "../ui/UiHint/index.ts";
 import { UiInline } from "../ui/UiInline/index.ts";
 import { UiMessage } from "../ui/UiMessage/index.ts";
 import { AppIcon } from "../ui/icons/index.ts";
+
+type AccessPreset = "viewer" | "control" | "full" | "custom";
+
+const ACCESS_PRESETS: Array<{ id: Exclude<AccessPreset, "custom">; title: string; desc: string }> =
+  [
+    { id: "viewer", title: "Только просмотр", desc: "Видеть статус приложений" },
+    { id: "control", title: "Запуск и остановка", desc: "Управлять приложениями" },
+    { id: "full", title: "Полный доступ", desc: "Приложения, сервисы и события" },
+  ];
 
 const props = defineProps<{
   knownApps: string[];
@@ -25,130 +38,253 @@ const emit = defineEmits<{
 }>();
 
 const clientId = ref("");
-const hubUrl = ref("ws://127.0.0.1:4181");
 const publicKey = ref("");
-const customPermissions = ref("");
+const hubUrl = ref("ws://127.0.0.1:4181");
+const preset = ref<AccessPreset>("control");
+const showAdvanced = ref(false);
 const selectedPermissions = ref<string[]>([]);
+const customPermissions = ref("");
 const busy = ref(false);
 const error = ref("");
-const lastResult = ref<{ id: string; invitationJson: string; qrDataUrl: string | null } | null>(
-  null,
-);
-const copied = ref(false);
 
-const quickPermissions = computed(() => {
-  const list: string[] = [];
-  for (const app of props.knownApps) {
-    list.push(`apps.get.${app}`, `apps.start.${app}`, `apps.stop.${app}`);
+function scopesForPreset(kind: AccessPreset): string[] {
+  if (kind === "viewer") {
+    return props.knownApps.map((app) => `apps.get.${app}`);
   }
-  for (const svc of props.knownServices) {
-    list.push(`services.${svc}`);
+  if (kind === "control") {
+    return props.knownApps.flatMap((app) => [
+      `apps.get.${app}`,
+      `apps.start.${app}`,
+      `apps.stop.${app}`,
+    ]);
   }
-  list.push("events.subscribe.@operator.demo.done");
-  return list;
-});
-
-function togglePermission(perm: string) {
-  const idx = selectedPermissions.value.indexOf(perm);
-  if (idx >= 0) selectedPermissions.value.splice(idx, 1);
-  else selectedPermissions.value.push(perm);
+  if (kind === "full") {
+    return [
+      ...props.knownApps.flatMap((app) => [
+        `apps.get.${app}`,
+        `apps.start.${app}`,
+        `apps.stop.${app}`,
+      ]),
+      ...props.knownServices.map((svc) => `services.${svc}`),
+      "events.subscribe.@operator.demo.done",
+    ];
+  }
+  return selectedPermissions.value;
 }
 
-async function submit() {
-  error.value = "";
+watch(
+  [() => props.knownApps, () => props.knownServices, preset],
+  () => {
+    if (preset.value !== "custom") {
+      selectedPermissions.value = scopesForPreset(preset.value);
+    }
+  },
+  { immediate: true },
+);
+
+const allAvailableScopes = computed(() => [
+  ...props.knownApps.flatMap((app) => [
+    `apps.get.${app}`,
+    `apps.start.${app}`,
+    `apps.stop.${app}`,
+  ]),
+  ...props.knownServices.map((svc) => `services.${svc}`),
+  "events.subscribe.@operator.demo.done",
+]);
+
+const effectivePermissions = computed(() => {
   const extra = customPermissions.value
     .split(/[\s,]+/)
     .map((s) => s.trim())
     .filter(Boolean);
-  const permissions = [...new Set([...selectedPermissions.value, ...extra])];
+  return [...new Set([...selectedPermissions.value, ...extra])];
+});
 
+const idError = computed(() => {
+  const v = clientId.value.trim();
+  if (!v) return undefined;
+  return isValidAkbuzatId(v)
+    ? undefined
+    : "Только строчные латинские буквы, цифры и дефис (например: phone)";
+});
+
+const hubError = computed(() => {
+  const v = hubUrl.value.trim();
+  if (!v) return "Укажите адрес Hub";
+  try {
+    validateHubUrl(v);
+    return undefined;
+  } catch (err) {
+    return err instanceof Error ? err.message : "Некорректный адрес Hub";
+  }
+});
+
+const keyError = computed(() => {
+  const v = publicKey.value.trim();
+  if (!v) return undefined;
+  return isHex64(v) ? undefined : `Нужно ровно 64 hex-символа (сейчас ${v.length})`;
+});
+
+const canSubmit = computed(
+  () =>
+    Boolean(clientId.value.trim() && publicKey.value.trim()) &&
+    !idError.value &&
+    !hubError.value &&
+    !keyError.value,
+);
+
+function selectPreset(next: Exclude<AccessPreset, "custom">) {
+  preset.value = next;
+  selectedPermissions.value = scopesForPreset(next);
+}
+
+function toggleScope(scope: string) {
+  preset.value = "custom";
+  const idx = selectedPermissions.value.indexOf(scope);
+  if (idx >= 0) selectedPermissions.value.splice(idx, 1);
+  else selectedPermissions.value.push(scope);
+}
+
+async function submit() {
+  if (!canSubmit.value) return;
+  error.value = "";
   busy.value = true;
   try {
     const id = clientId.value.trim();
     const res = await pairClient({
       id,
-      hub: hubUrl.value.trim(),
+      hub: validateHubUrl(hubUrl.value),
       publicKey: publicKey.value.trim(),
-      permissions,
+      permissions: effectivePermissions.value,
     });
-    lastResult.value = {
-      id,
-      invitationJson: JSON.stringify(res.invitation),
-      qrDataUrl: res.qrDataUrl,
-    };
     emit("paired", { id, invitation: res.invitation, qrDataUrl: res.qrDataUrl });
     clientId.value = "";
     publicKey.value = "";
     customPermissions.value = "";
-    selectedPermissions.value = [];
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value =
+      err instanceof AkbuzatRpcError
+        ? describeRpcError(err.code, err.message)
+        : err instanceof Error
+          ? err.message
+          : String(err);
   } finally {
     busy.value = false;
   }
-}
-
-async function copyInvitation() {
-  if (!lastResult.value) return;
-  copied.value = await copyToClipboard(lastResult.value.invitationJson);
-  setTimeout(() => {
-    copied.value = false;
-  }, 1500);
 }
 </script>
 
 <template>
   <UiCard>
-    <UiHeading as="h2" size="sm">Привязать удалённый клиент</UiHeading>
-    <UiHint>
-      Откройте удалённый клиент (/remote.html) на телефоне или другом ПК, скопируйте его публичный
-      ключ (64 hex) и выдайте минимально необходимые права.
-    </UiHint>
+    <UiInline justify="between" wrap>
+      <div>
+        <UiHeading as="h2" size="md">Новое устройство</UiHeading>
+        <UiHint>
+          Откройте Hub-клиент на телефоне или другом ПК, скопируйте ключ устройства и вставьте его
+          сюда.
+        </UiHint>
+      </div>
+      <UiButton size="sm" appearance="quiet" href="/remote.html">
+        <AppIcon name="external-link" />
+        <span>Открыть Hub-клиент</span>
+      </UiButton>
+    </UiInline>
 
     <form class="pair-form" @submit.prevent="submit">
-      <div class="row-two">
-        <UiField label="ID клиента" hint="Только a-z, 0-9 и дефис, например phone" required>
-          <UiControl v-model="clientId" mono placeholder="phone" />
+      <div class="row-main">
+        <UiField
+          v-slot="{ control }"
+          label="Имя устройства"
+          hint="Например: phone или laptop"
+          :error="idError"
+          required
+        >
+          <UiControl v-bind="control" v-model="clientId" mono placeholder="phone" />
         </UiField>
-        <UiField label="Адрес Hub Relay" hint="wss://host или ws://127.0.0.1:4181" required>
-          <UiControl v-model="hubUrl" mono placeholder="ws://127.0.0.1:4181" />
+
+        <UiField
+          v-slot="{ control }"
+          label="Ключ устройства"
+          :error="keyError"
+          required
+        >
+          <UiControl
+            v-bind="control"
+            v-model="publicKey"
+            mono
+            placeholder="Вставьте 64-символьный ключ…"
+          />
         </UiField>
       </div>
 
-      <UiField label="Публичный ключ клиента (64 hex)" required>
-        <UiControl
-          v-model="publicKey"
-          mono
-          placeholder="Вставьте 64-символьный hex ключ из remote.html или remote init"
-        />
-      </UiField>
-
-      <div v-if="quickPermissions.length" class="quick-perms">
-        <span class="label">Быстрый выбор прав</span>
-        <UiInline :gap="1" wrap>
-          <UiButton
-            v-for="perm in quickPermissions"
-            :key="perm"
-            size="sm"
-            shape="pill"
-            :active="selectedPermissions.includes(perm)"
-            @click="togglePermission(perm)"
+      <div class="access-section">
+        <span class="section-label">Уровень доступа</span>
+        <div class="preset-grid">
+          <button
+            v-for="item in ACCESS_PRESETS"
+            :key="item.id"
+            type="button"
+            class="preset-card"
+            :class="{ active: preset === item.id }"
+            @click="selectPreset(item.id)"
           >
-            {{ perm }}
-          </UiButton>
-        </UiInline>
+            <span class="preset-title">{{ item.title }}</span>
+            <span class="preset-desc">{{ item.desc }}</span>
+          </button>
+        </div>
       </div>
 
-      <UiField
-        label="Дополнительные права (через пробел или запятую)"
-        :hint="REMOTE_PERMISSION_TEMPLATES.map((t) => t.prefix + '…').join(' · ')"
-      >
-        <UiControl
-          v-model="customPermissions"
-          mono
-          placeholder="events.subscribe.myide.build.done"
-        />
-      </UiField>
+      <div>
+        <UiButton size="sm" appearance="quiet" @click="showAdvanced = !showAdvanced">
+          <AppIcon :name="showAdvanced ? 'chevron-up' : 'chevron-down'" />
+          <span>
+            {{
+              showAdvanced ? "Скрыть расширенные настройки" : "Расширенные настройки (Hub и права)"
+            }}
+          </span>
+        </UiButton>
+      </div>
+
+      <div v-if="showAdvanced" class="advanced-box">
+        <UiField
+          v-slot="{ control }"
+          label="Адрес Hub Relay"
+          hint="По умолчанию локальный ws://127.0.0.1:4181; для интернета укажите wss://…"
+          :error="hubError"
+          required
+        >
+          <UiControl v-bind="control" v-model="hubUrl" mono placeholder="ws://127.0.0.1:4181" />
+        </UiField>
+
+        <div v-if="allAvailableScopes.length" class="scope-picker">
+          <span class="section-label">Точечный выбор прав</span>
+          <UiInline :gap="1" wrap>
+            <UiButton
+              v-for="scope in allAvailableScopes"
+              :key="scope"
+              size="sm"
+              shape="pill"
+              :active="selectedPermissions.includes(scope)"
+              @click="toggleScope(scope)"
+            >
+              {{ scope }}
+            </UiButton>
+          </UiInline>
+        </div>
+
+        <UiField
+          v-slot="{ control }"
+          label="Дополнительные права вручную"
+          hint="Через пробел или запятую, например events.subscribe.myide.build.done"
+        >
+          <UiControl
+            v-bind="control"
+            v-model="customPermissions"
+            mono
+            placeholder="events.subscribe.myide.build.done"
+          />
+        </UiField>
+      </div>
 
       <UiMessage v-if="error" tone="danger">{{ error }}</UiMessage>
 
@@ -158,32 +294,13 @@ async function copyInvitation() {
           appearance="solid"
           tone="accent"
           :busy="busy"
-          :disabled="!clientId.trim() || !publicKey.trim()"
+          :disabled="!canSubmit"
         >
-          <AppIcon name="plus" />
-          <span>Создать привязку и приглашение</span>
+          <AppIcon name="qr-code" />
+          <span>Создать QR-приглашение</span>
         </UiButton>
       </div>
     </form>
-
-    <div v-if="lastResult" class="invite-box">
-      <UiInline justify="between" wrap>
-        <UiBadge tone="success">Приглашение для {{ lastResult.id }} создано</UiBadge>
-        <UiButton size="sm" @click="copyInvitation">
-          <AppIcon :name="copied ? 'check' : 'copy'" />
-          <span>{{ copied ? "Скопировано" : "Скопировать JSON" }}</span>
-        </UiButton>
-      </UiInline>
-      <div class="invite-grid">
-        <img
-          v-if="lastResult.qrDataUrl"
-          :src="lastResult.qrDataUrl"
-          :alt="`QR приглашение для ${lastResult.id}`"
-          class="qr-image"
-        />
-        <pre class="invite-json"><code>{{ lastResult.invitationJson }}</code></pre>
-      </div>
-    </div>
   </UiCard>
 </template>
 
@@ -192,57 +309,71 @@ async function copyInvitation() {
   display: grid;
   gap: var(--sp-3);
 }
-.row-two {
+.row-main {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: var(--sp-3);
+  align-items: start;
 }
-.quick-perms {
+.access-section {
   display: grid;
-  gap: 6px;
+  gap: var(--sp-2);
 }
-.label {
+.section-label {
   color: var(--muted);
   font-size: var(--fs-2xs);
   letter-spacing: var(--track-label);
   text-transform: uppercase;
 }
-.invite-box {
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--sp-2);
+}
+.preset-card {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--bg-sunken);
+  transition:
+    border-color var(--t-fast),
+    background var(--t-fast);
+}
+.preset-card:hover {
+  border-color: var(--line-strong);
+  background: var(--hover);
+}
+.preset-card.active {
+  border-color: var(--accent);
+  background: var(--active);
+}
+.preset-title {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text);
+}
+.preset-desc {
+  font-size: var(--fs-2xs);
+  color: var(--muted);
+}
+.advanced-box {
   display: grid;
   gap: var(--sp-3);
   padding: var(--sp-3);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--line);
   border-radius: var(--r-md);
   background: var(--bg-sunken);
 }
-.invite-grid {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-4);
-  flex-wrap: wrap;
+.scope-picker {
+  display: grid;
+  gap: var(--sp-2);
 }
-.qr-image {
-  width: 196px;
-  height: 196px;
-  image-rendering: pixelated;
-  border-radius: var(--r-sm);
-  background: #ffffff;
-  padding: 6px;
-}
-.invite-json {
-  flex: 1;
-  min-width: 240px;
-  margin: 0;
-  padding: var(--sp-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
-  font-family: var(--mono);
-  font-size: var(--fs-2xs);
-  word-break: break-all;
-  white-space: pre-wrap;
-}
-@media (max-width: 680px) {
-  .row-two {
+@media (max-width: 720px) {
+  .row-main,
+  .preset-grid {
     grid-template-columns: 1fr;
   }
 }

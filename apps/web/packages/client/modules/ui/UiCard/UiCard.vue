@@ -20,6 +20,7 @@ defineProps<{
 .ui-card {
   display: grid;
   gap: var(--sp-3);
+  min-width: 0;
   padding: var(--sp-4);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);

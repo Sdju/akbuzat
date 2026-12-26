@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { PairingCard, useRemotePairing } from "../remote-pairing/index.ts";
 import { ThemeSwitcher } from "../theme/index.ts";
 import { UiBadge } from "../ui/UiBadge/index.ts";
+import { UiBrandLogo } from "../ui/UiBrandLogo/index.ts";
 import { UiButton } from "../ui/UiButton/index.ts";
 import { UiHeading } from "../ui/UiHeading/index.ts";
 import { UiHint } from "../ui/UiHint/index.ts";
@@ -20,8 +21,8 @@ const showPairing = ref(!activeProfile.value);
   <div class="remote-shell">
     <header class="topbar">
       <UiInline :gap="2">
-        <img src="/favicon.svg" alt="" width="24" height="24" />
-        <span class="brand-name">akbuzat<span class="brand-sub">hub</span></span>
+        <UiBrandLogo :height="24" />
+        <span class="brand-sub">hub</span>
         <UiBadge tone="accent">
           <AppIcon name="lock" />
           <span>Noise KK E2EE</span>
@@ -97,24 +98,22 @@ const showPairing = ref(!activeProfile.value);
   background: var(--bg);
   flex-wrap: wrap;
 }
-.brand-name {
-  font-weight: 600;
-  font-size: var(--fs-md);
-}
 .brand-sub {
-  margin-left: 6px;
   color: var(--muted);
   font-weight: 400;
   font-size: var(--fs-xs);
 }
 .main {
   padding: var(--sp-4);
+  min-width: 0;
+  overflow-x: hidden;
 }
 .content {
-  max-width: 760px;
+  max-width: 780px;
   margin: 0 auto;
   display: grid;
   gap: var(--sp-4);
+  min-width: 0;
 }
 .profile-bar {
   display: flex;

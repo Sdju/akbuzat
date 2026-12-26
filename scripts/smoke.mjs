@@ -1,5 +1,5 @@
 import {spawn, execFileSync} from 'node:child_process'
-import {existsSync, readFileSync} from 'node:fs'
+import {readFileSync} from 'node:fs'
 import {X509Certificate, createHash} from 'node:crypto'
 import {setTimeout as wait} from 'node:timers/promises'
 import assert from 'node:assert/strict'
@@ -14,7 +14,6 @@ const pin = createHash('sha256').update(cert.publicKey.export({type:'spki',forma
 execFileSync('python3',['scripts/native-host.py',dir,profile])
 const curl = (...args) => execFileSync('curl',['--noproxy',host,'--cacert',ca,'-sS',...args,url],{encoding:'utf8'})
 assert.equal(curl('-o','/dev/null','-w','%{http_code}'),'403')
-assert(!existsSync(dir+'/app0.sock'))
 const ext = process.cwd() + '/extension'
 const browser = spawn('chromium',['--headless','--no-first-run','--disable-background-networking',
   '--user-data-dir='+profile,'--load-extension='+ext,'--disable-extensions-except='+ext,
@@ -49,6 +48,11 @@ async function open(){
   }
   throw Error('demo not loaded')
 }
+function assertStopped(body){
+  const pid=Number(body.match(/pid=(\d+)/)[1])
+  assert.throws(()=>process.kill(pid,0),{code:"ESRCH"})
+  assert.equal(curl("-o","/dev/null","-w","%{http_code}"),"403")
+}
 const timer=setTimeout(()=>{browser.kill(); process.exitCode=1},30000)
 try {
   const [a,b]=await Promise.all([open(),open()])
@@ -67,13 +71,13 @@ try {
   assert.equal(curl(),b.body)
   await send('Target.closeTarget',{targetId:restored.targetId})
   await wait(6500)
-  assert(!existsSync(dir+'/app0.sock'),'still running')
+  assertStopped(b.body)
   const next = await open()
   assert.notEqual(next.body,b.body)
   console.log(next.body)
   await send('Target.closeTarget',{targetId:next.targetId})
   await wait(6000)
-  assert(!existsSync(dir+'/app0.sock'))
+  assertStopped(next.body)
   console.log('PASS')
 } finally {
   clearTimeout(timer)

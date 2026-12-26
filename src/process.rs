@@ -1,26 +1,26 @@
+use crate::{endpoint::Endpoint, platform};
 use crate::{App, Lifetime, Result};
-use std::{path::PathBuf, time::Duration};
+use std::time::Duration;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
-    net::UnixStream,
     process::{Child, Command},
     time::{sleep, timeout, Instant},
 };
 
 pub struct Instance {
     app: App,
-    socket: PathBuf,
-    child: Option<Child>,
+    endpoint: Endpoint,
+    child: Option<(Child, platform::Group)>,
     present: bool,
     pub deadline: Option<Instant>,
     retry: Instant,
 }
 
 impl Instance {
-    pub fn new(app: App, socket: PathBuf) -> Self {
+    pub fn new(app: App, endpoint: Endpoint) -> Self {
         Self {
             app,
-            socket,
+            endpoint,
             child: None,
             present: false,
             deadline: None,
@@ -43,7 +43,7 @@ impl Instance {
     }
 
     pub async fn ensure(&mut self, nav: bool) -> Result<bool> {
-        if let Some(child) = &mut self.child {
+        if let Some((child, _)) = &mut self.child {
             if child.try_wait()?.is_none() {
                 if nav && self.deadline.is_some() {
                     self.defer();
@@ -59,19 +59,15 @@ impl Instance {
         if Instant::now() < self.retry {
             return Err("startup cooldown".into());
         }
-        let _ = std::fs::remove_file(&self.socket);
-        let child = Command::new(&self.app.argv[0])
-            .args(
-                self.app.argv[1..]
-                    .iter()
-                    .map(|a| a.replace("{socket}", self.socket.to_str().unwrap())),
-            )
-            .current_dir(&self.app.cwd)
-            .process_group(0)
-            .kill_on_drop(true)
-            .spawn()?;
+        self.endpoint.prepare()?;
+        let (child, group) = platform::spawn(
+            Command::new(&self.app.argv[0])
+                .args(self.app.argv[1..].iter().map(|a| self.endpoint.expand(a)))
+                .current_dir(&self.app.cwd)
+                .kill_on_drop(true),
+        )?;
         eprintln!("starting {} pid={:?}", self.app.id, child.id());
-        self.child = Some(child);
+        self.child = Some((child, group));
         match timeout(Duration::from_secs(20), self.ready()).await {
             Ok(Ok(())) => Ok(true),
             result => {
@@ -85,10 +81,10 @@ impl Instance {
 
     async fn ready(&mut self) -> Result<()> {
         loop {
-            if let Some(status) = self.child.as_mut().unwrap().try_wait()? {
+            if let Some(status) = self.child.as_mut().unwrap().0.try_wait()? {
                 return Err(format!("exited: {status}").into());
             }
-            if let Ok(mut conn) = UnixStream::connect(&self.socket).await {
+            if let Ok(mut conn) = self.endpoint.connect().await {
                 let req=format!("GET /healthz HTTP/1.1\r\nHost: {}.ak.localhost:8443\r\nConnection: close\r\n\r\n",self.app.id);
                 conn.write_all(req.as_bytes()).await?;
                 let mut status = [0; 12];
@@ -103,21 +99,57 @@ impl Instance {
 
     pub async fn stop(&mut self) {
         self.deadline = None;
-        if let Some(mut child) = self.child.take() {
+        if let Some((mut child, group)) = self.child.take() {
             eprintln!("stopping {}", self.app.id);
-            if let Some(pid) = child.id() {
-                // Child owns its process group. Signal before reaping to avoid PID reuse.
-                unsafe {
-                    libc::kill(-(pid as i32), libc::SIGTERM);
-                }
-                if timeout(Duration::from_secs(5), child.wait()).await.is_err() {
-                    unsafe {
-                        libc::kill(-(pid as i32), libc::SIGKILL);
-                    }
-                    let _ = child.wait().await;
-                }
-            }
-            let _ = std::fs::remove_file(&self.socket);
+            group.stop(&mut child).await;
+            self.endpoint.cleanup();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::endpoint::Transport;
+
+    async fn lifecycle(transport: Transport, placeholder: &str) -> Result<()> {
+        let app = App {
+            id: "demo".into(),
+            argv: vec!["node".into(), "scripts/demo.mjs".into(), placeholder.into()],
+            cwd: ".".into(),
+            lifetime: Lifetime::Tabs,
+            grace_seconds: 5,
+            transport: Some(transport),
+        };
+        let endpoint = Endpoint::new(
+            transport,
+            &app.argv,
+            std::path::Path::new("target"),
+            std::process::id() as usize,
+        )?;
+        let mut instance = Instance::new(app, endpoint);
+        for _ in 0..2 {
+            assert!(!instance.ensure(false).await?);
+            assert!(instance.ensure(true).await?);
+            let pid = instance.child.as_ref().unwrap().0.id();
+            assert!(instance.ensure(false).await?);
+            assert_eq!(instance.child.as_ref().unwrap().0.id(), pid);
+            instance.observe(true);
+            instance.observe(false);
+            assert!(instance.deadline.is_some());
+            instance.observe(true);
+            assert!(instance.deadline.is_none());
+            instance.stop().await;
+        }
+        Ok(())
+    }
+    #[tokio::test]
+    async fn tcp_lifecycle() -> Result<()> {
+        lifecycle(Transport::Tcp, "{port}").await
+    }
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn socket_lifecycle() -> Result<()> {
+        lifecycle(Transport::Unix, "{socket}").await
     }
 }

@@ -1,5 +1,7 @@
-use std::{future::IntoFuture, os::fd::AsRawFd};
+use std::future::IntoFuture;
+mod endpoint;
 mod native;
+mod platform;
 mod process;
 
 use axum::{
@@ -13,12 +15,11 @@ use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     sync::Arc,
     time::Duration,
 };
-use tokio::{net::UnixListener, process::Command, sync::Mutex, time::Instant};
+use tokio::{process::Command, sync::Mutex, time::Instant};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 type Registry = Arc<HashMap<String, Arc<Mutex<Instance>>>>;
@@ -34,6 +35,8 @@ struct Config {
 struct App {
     id: String,
     argv: Vec<String>,
+    #[serde(default)]
+    transport: Option<endpoint::Transport>,
     cwd: PathBuf,
     lifetime: Lifetime,
     grace_seconds: u32,
@@ -68,8 +71,16 @@ fn navigation(h: &HeaderMap) -> bool {
 async fn check(
     State(reg): State<Registry>,
     Path(id): Path<String>,
+    axum::Extension(secret): axum::Extension<String>,
     headers: HeaderMap,
 ) -> StatusCode {
+    if !secret.is_empty()
+        && headers
+            .get("x-akbuzat-auth")
+            .is_none_or(|v| v.as_bytes() != secret.as_bytes())
+    {
+        return StatusCode::FORBIDDEN;
+    }
     if !reg.contains_key(&id) {
         return StatusCode::NOT_FOUND;
     }
@@ -89,12 +100,12 @@ async fn check(
     .unwrap_or(StatusCode::SERVICE_UNAVAILABLE)
 }
 
-async fn snapshots(reg: Registry, listener: UnixListener) -> Result<()> {
+async fn snapshots(reg: Registry, listener: platform::Listener, secret: String) -> Result<()> {
     let mut profiles: HashMap<String, HashSet<String>> = HashMap::new();
     loop {
         let (stream, _) = listener.accept().await?;
         if let Ok(Ok(snapshot)) =
-            tokio::time::timeout(Duration::from_secs(2), native::read(stream)).await
+            tokio::time::timeout(Duration::from_secs(2), native::read(stream, &secret)).await
         {
             profiles.insert(snapshot.profile, snapshot.apps);
             for (id, entry) in reg.iter() {
@@ -107,34 +118,30 @@ async fn snapshots(reg: Registry, listener: UnixListener) -> Result<()> {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args_os().skip(1);
     let mode = args.next().ok_or("usage: akbuzat serve|native DIRECTORY")?;
+    #[cfg(windows)]
+    if mode.to_string_lossy().starts_with("chrome-extension://") {
+        return native::forward(
+            std::env::current_exe()?
+                .parent()
+                .ok_or("missing host directory")?,
+        );
+    }
     let dir = PathBuf::from(args.next().ok_or("missing directory")?).canonicalize()?;
     if mode == "native" {
-        return native::forward(&dir.join("tabs.sock"));
+        return native::forward(&dir);
     }
-    if mode != "serve"
-        || dir.as_os_str().len() > 80
-        || !dir
-            .to_string_lossy()
-            .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"/-._".contains(&c))
-    {
-        return Err("use serve with a short, simple private directory path".into());
+    if mode != "serve" {
+        return Err("expected serve or native".into());
     }
-    if fs::metadata(&dir)?.permissions().mode() & 0o077 != 0 {
-        return Err("runtime directory must be private (0700)".into());
-    }
-    let lock = fs::File::create(dir.join("daemon.lock"))?;
-    // Keep the descriptor open until shutdown, including socket cleanup.
-    if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        return Err("runtime directory already in use".into());
-    }
-    for name in ["auth.sock", "tabs.sock"] {
-        let _ = fs::remove_file(dir.join(name));
-    }
-    let auth_listener = UnixListener::bind(dir.join("auth.sock"))?;
-    let tabs = UnixListener::bind(dir.join("tabs.sock"))?;
+    let _lock = platform::lock(&dir)?;
+    let (auth_listener, tabs, auth_address, secret) = platform::listeners(&dir).await?;
+    let credential = if secret.is_empty() {
+        String::new()
+    } else {
+        format!("header_up X-Akbuzat-Auth {secret}")
+    };
     let config: Config = toml::from_str(&fs::read_to_string("akbuzat.toml")?)?;
     let mut apps = HashMap::new();
     let mut caddy = String::from(
@@ -153,24 +160,34 @@ async fn main() -> Result<()> {
         if !valid_id(id) || apps.contains_key(id) || app.argv.is_empty() || app.grace_seconds == 0 {
             return Err(format!("invalid or duplicate app {id}").into());
         }
-        let socket = dir.join(format!("app{i}.sock"));
+        let transport = app.transport.unwrap_or_else(|| {
+            if app.argv.iter().any(|arg| arg.contains("{socket}")) {
+                endpoint::Transport::Unix
+            } else {
+                endpoint::Transport::Tcp
+            }
+        });
+        let endpoint = endpoint::Endpoint::new(transport, &app.argv, &dir, i)?;
+        let upstream = endpoint.upstream()?;
         caddy.push_str(&format!(
             r#"
 https://{id}.ak.localhost:8443 {{
  bind 127.0.0.1 [::1]
  tls internal
  route {{
-  forward_auth unix/{auth} {{
+  forward_auth {auth_address} {{
+   {credential}
    uri /check/{id}
   }}
-  reverse_proxy unix/{upstream}
+  reverse_proxy {upstream}
  }}
 }}
 "#,
-            auth = dir.join("auth.sock").display(),
-            upstream = socket.display()
         ));
-        apps.insert(id.clone(), Arc::new(Mutex::new(Instance::new(app, socket))));
+        apps.insert(
+            id.clone(),
+            Arc::new(Mutex::new(Instance::new(app, endpoint))),
+        );
     }
     if apps.is_empty() {
         return Err("no apps".into());
@@ -187,16 +204,17 @@ https://{id}.ak.localhost:8443 {{
         .spawn()?;
     let router = Router::new()
         .route("/check/{id}", get(check))
+        .layer(axum::Extension(secret.clone()))
         .with_state(reg.clone());
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let shutdown = platform::shutdown();
+    tokio::pin!(shutdown);
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     let auth = axum::serve(auth_listener, router).into_future();
-    let updates = snapshots(reg.clone(), tabs);
+    let updates = snapshots(reg.clone(), tabs, secret);
     tokio::pin!(auth, updates);
     let outcome: Result<()> = loop {
         tokio::select! {
-            _ = term.recv() => break Ok(()),
-            _ = tokio::signal::ctrl_c() => break Ok(()),
+            result = &mut shutdown => break result.map_err(Into::into),
             result = proxy.wait() => break Err(format!("caddy exited {result:?}").into()),
             result = &mut auth => break result.map_err(Into::into),
             result = &mut updates => break result,
@@ -213,9 +231,7 @@ https://{id}.ak.localhost:8443 {{
     for entry in reg.values() {
         entry.lock().await.stop().await;
     }
-    for name in ["auth.sock", "tabs.sock"] {
-        let _ = fs::remove_file(dir.join(name));
-    }
+    platform::cleanup(&dir);
     outcome
 }
 

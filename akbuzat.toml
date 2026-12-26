@@ -1,6 +1,6 @@
 [[apps]]
 id = "myide"
-argv = ["python3", "scripts/demo.py", "{socket}"]
+argv = ["node", "scripts/demo.mjs", "{port}"]
 cwd = "."
 lifetime = "tabs"
 grace_seconds = 5

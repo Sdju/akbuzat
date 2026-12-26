@@ -1,0 +1,21 @@
+name: Cross-platform checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: rustup toolchain install 1.84.1 --profile minimal --component rustfmt,clippy
+      - run: cargo +1.84.1 fmt --check
+      - run: cargo +1.84.1 clippy --locked --all-targets -- -D warnings
+      - run: cargo +1.84.1 build --locked
+      - run: cargo +1.84.1 test --locked

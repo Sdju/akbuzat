@@ -13,11 +13,19 @@ async function publish() {
   const [id, tabs] = await Promise.all([profile, chrome.tabs.query({})])
   if (current !== sequence) return
   const apps = new Set()
+  const hosts = new Set()
   for (const tab of tabs) {
     if (!tab.url) continue
-    const url = new URL(tab.url)
+    let url
+    try {
+      url = new URL(tab.url)
+    } catch {
+      continue
+    }
+    if (url.protocol !== "https:") continue
+    if (url.host) hosts.add(url.host.toLowerCase())
     const match = /^([a-z0-9-]+)\.ak\.localhost$/.exec(url.hostname)
-    if (match && url.protocol === "https:" && url.port === "8443") apps.add(match[1])
+    if (match && url.port === "8443") apps.add(match[1])
   }
   if (!port) {
     port = chrome.runtime.connectNative("org.akbuzat.bridge")
@@ -26,7 +34,7 @@ async function publish() {
       port = null
     })
   }
-  port.postMessage({profile: id, apps: [...apps]})
+  port.postMessage({profile: id, apps: [...apps], hosts: [...hosts]})
 }
 
 for (const event of [chrome.tabs.onCreated, chrome.tabs.onUpdated,

@@ -1,7 +1,7 @@
 //! Browser extension tab snapshot bridge (Chrome Native Messaging <-> daemon IPC).
 
-use crate::{platform, runtime::process::Registry};
-use akbuzat_core::{crypto::ct_eq, Result};
+use crate::{config::ResolvedDomains, platform, runtime::process::Registry};
+use akbuzat_core::{crypto::ct_eq, domain::split_host_and_port, Result};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, HashSet},
@@ -14,7 +14,44 @@ use tokio::io::AsyncReadExt;
 #[derive(Deserialize)]
 pub struct Snapshot {
     pub profile: String,
+    #[serde(default)]
     pub apps: HashSet<String>,
+    #[serde(default)]
+    pub hosts: HashSet<String>,
+}
+
+/// Resolves a browser tab snapshot into the set of active application IDs.
+///
+/// Matches both legacy `apps` IDs and `hosts` (`host:port` or `host`) against the
+/// configured domain rules, with exact domain matches taking precedence over wildcards.
+pub fn resolve_snapshot_apps(snapshot: &Snapshot, domains: &ResolvedDomains) -> HashSet<String> {
+    let mut active = snapshot.apps.clone();
+    for raw in &snapshot.hosts {
+        let Some((host, port)) = split_host_and_port(raw) else {
+            continue;
+        };
+        if port != domains.port {
+            continue;
+        }
+        let exact = domains
+            .apps
+            .iter()
+            .find(|(_, app_domains)| app_domains.matches_exact(&host))
+            .map(|(id, _)| id);
+        if let Some(id) = exact {
+            active.insert(id.clone());
+            continue;
+        }
+        let wildcard = domains
+            .apps
+            .iter()
+            .find(|(_, app_domains)| app_domains.matches_wildcard(&host))
+            .map(|(id, _)| id);
+        if let Some(id) = wildcard {
+            active.insert(id.clone());
+        }
+    }
+    active
 }
 
 pub async fn read(mut stream: platform::Stream, secret: &str) -> Result<Snapshot> {
@@ -35,6 +72,7 @@ pub async fn read(mut stream: platform::Stream, secret: &str) -> Result<Snapshot
 
 pub async fn serve_snapshots(
     reg: Registry,
+    domains: ResolvedDomains,
     listener: platform::Listener,
     secret: String,
 ) -> Result<()> {
@@ -44,7 +82,8 @@ pub async fn serve_snapshots(
         if let Ok(Ok(snapshot)) =
             tokio::time::timeout(Duration::from_secs(2), read(stream, &secret)).await
         {
-            profiles.insert(snapshot.profile, snapshot.apps);
+            let active = resolve_snapshot_apps(&snapshot, &domains);
+            profiles.insert(snapshot.profile, active);
             for (id, entry) in reg.iter() {
                 let present = profiles.values().any(|apps| apps.contains(id));
                 entry.lock().await.observe(present);
@@ -98,5 +137,62 @@ mod tests {
         std::fs::remove_file(dir.join("daemon.lock"))?;
         std::fs::remove_dir(dir)?;
         Ok(())
+    }
+
+    #[test]
+    fn resolves_custom_alias_and_wildcard_hosts_with_exact_precedence() {
+        let cfg: crate::config::Config = toml::from_str(
+            r#"
+            [domains]
+            port = 8443
+
+            [[apps]]
+            id = "myide"
+            argv = ["node", "a.mjs"]
+            cwd = "."
+            lifetime = "tabs"
+            grace_seconds = 5
+            domain = "ide.local"
+            wildcard = true
+            aliases = ["code.ak.localhost"]
+
+            [[apps]]
+            id = "admin"
+            argv = ["node", "b.mjs"]
+            cwd = "."
+            lifetime = "tabs"
+            grace_seconds = 5
+            domain = "admin.ide.local"
+            "#,
+        )
+        .unwrap();
+        let domains = cfg.resolve_domains().unwrap();
+
+        let snap = Snapshot {
+            profile: "p1".into(),
+            apps: HashSet::new(),
+            hosts: ["admin.ide.local:8443".into(), "other.ide.local:9999".into()]
+                .into_iter()
+                .collect(),
+        };
+        let resolved = resolve_snapshot_apps(&snap, &domains);
+        assert!(resolved.contains("admin"));
+        assert!(!resolved.contains("myide"));
+
+        let snap_wild = Snapshot {
+            profile: "p1".into(),
+            apps: HashSet::new(),
+            hosts: ["preview.ide.local:8443".into()].into_iter().collect(),
+        };
+        let resolved_wild = resolve_snapshot_apps(&snap_wild, &domains);
+        assert!(resolved_wild.contains("myide"));
+        assert!(!resolved_wild.contains("admin"));
+
+        let snap_alias = Snapshot {
+            profile: "p1".into(),
+            apps: HashSet::new(),
+            hosts: ["code.ak.localhost:8443".into()].into_iter().collect(),
+        };
+        assert!(resolve_snapshot_apps(&snap_alias, &domains).contains("myide"));
     }
 }

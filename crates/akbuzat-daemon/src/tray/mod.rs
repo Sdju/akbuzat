@@ -317,7 +317,15 @@ pub async fn dispatch_events(
         };
         match action {
             TrayAction::OpenUrl { path } => {
-                open::open_app_url(&app, path.as_deref().unwrap_or("/"));
+                let rel = path.as_deref().unwrap_or("/");
+                let url = if let Some(instance) = reg.get(&app) {
+                    instance.lock().await.domains.primary_url(rel)
+                } else {
+                    Some(open::app_url(&app, rel))
+                };
+                if let Some(url) = url {
+                    open::open_url(&url);
+                }
             }
             TrayAction::AppStart => {
                 if let Some(instance) = reg.get(&app).cloned() {

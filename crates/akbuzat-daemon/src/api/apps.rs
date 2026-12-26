@@ -49,6 +49,8 @@ impl Api {
         Ok(json!({
             "id": id,
             "running": app.running(),
+            "url": app.domains.primary_url("/"),
+            "domains": app.domains.pattern_strings(),
             "leases": app.session.lock().unwrap().list(),
         }))
     }

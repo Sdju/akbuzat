@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import type { AppStatus } from "@akbuzat/core/modules/protocol/index.ts";
 import { copyToClipboard, formatRemainingMs } from "../../common/format.ts";
 import { UiBadge } from "../ui/UiBadge/index.ts";
@@ -38,7 +38,21 @@ const holdReason = ref("Операторское удержание");
 const holdTtl = ref("300");
 const copiedUrl = ref(false);
 
-const url = () => `https://${props.app.id}.ak.localhost:8443/`;
+const primaryUrl = computed<string | null>(() => {
+  if (props.app.url !== undefined) return props.app.url;
+  return `https://${props.app.id}.ak.localhost:8443/`;
+});
+
+const extraDomains = computed<string[]>(() => {
+  const list = props.app.domains ?? [];
+  if (!primaryUrl.value) return list;
+  try {
+    const primaryHost = new URL(primaryUrl.value).hostname.toLowerCase();
+    return list.filter((d) => d.toLowerCase() !== primaryHost);
+  } catch {
+    return list;
+  }
+});
 
 function leaseProgress(remainingMs: number, ttlSec: number): number {
   if (ttlSec <= 0) return 0;
@@ -46,7 +60,8 @@ function leaseProgress(remainingMs: number, ttlSec: number): number {
 }
 
 async function copyAppUrl() {
-  if (await copyToClipboard(url())) {
+  if (!primaryUrl.value) return;
+  if (await copyToClipboard(primaryUrl.value)) {
     copiedUrl.value = true;
     setTimeout(() => {
       copiedUrl.value = false;
@@ -76,15 +91,15 @@ function submitHold() {
             {{ app.running ? "Запущено" : "Остановлено" }}
           </UiBadge>
         </UiInline>
-        <div class="app-url-row">
+        <div v-if="primaryUrl" class="app-url-row">
           <a
-            :href="url()"
+            :href="primaryUrl"
             target="_blank"
             rel="noopener noreferrer"
             class="app-url"
             title="Открыть приложение в новой вкладке"
           >
-            {{ url() }}
+            {{ primaryUrl }}
           </a>
           <button
             type="button"
@@ -95,10 +110,21 @@ function submitHold() {
             <AppIcon :name="copiedUrl ? 'check' : 'copy'" />
           </button>
         </div>
+        <div v-if="extraDomains.length" class="app-domains-row">
+          <UiBadge v-for="pattern in extraDomains" :key="pattern" tone="neutral">
+            {{ pattern }}
+          </UiBadge>
+        </div>
       </div>
 
       <UiInline :gap="2" wrap>
-        <UiButton size="sm" appearance="quiet" :href="url()" title="Открыть через Caddy">
+        <UiButton
+          v-if="primaryUrl"
+          size="sm"
+          appearance="quiet"
+          :href="primaryUrl"
+          title="Открыть через Caddy"
+        >
           <AppIcon name="external-link" />
           <span>Открыть</span>
         </UiButton>
@@ -249,6 +275,12 @@ function submitHold() {
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+.app-domains-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
 }
 .app-url {
   font-family: var(--mono);

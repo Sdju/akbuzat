@@ -1,6 +1,9 @@
 //! Caddyfile generation, managed Caddy reverse-proxy startup, and local CA trust management.
 
-use akbuzat_core::Result;
+use akbuzat_core::{
+    domain::{is_single_level_subdomain, DomainPattern, DEFAULT_BASE_DOMAIN, DEFAULT_HTTPS_PORT},
+    Result,
+};
 use serde_json::json;
 use std::{
     fs,
@@ -69,15 +72,45 @@ fn caddy_not_found_err(err: std::io::Error, bin: &Path) -> akbuzat_core::Error {
     }
 }
 
+struct CaddyAppRoute {
+    id: String,
+    upstream: String,
+    patterns: Vec<DomainPattern>,
+}
+
 pub struct Caddyfile {
     api_addr: SocketAddr,
     auth_address: String,
     credential: String,
-    apps: Vec<(String, String)>,
+    base_domain: String,
+    port: u16,
+    api_hosts: Vec<String>,
+    ui_hosts: Vec<String>,
+    apps: Vec<CaddyAppRoute>,
 }
 
 impl Caddyfile {
     pub fn new(api_addr: SocketAddr, auth_address: String, secret: &str) -> Self {
+        Self::with_domains(
+            api_addr,
+            auth_address,
+            secret,
+            DEFAULT_BASE_DOMAIN.to_owned(),
+            DEFAULT_HTTPS_PORT,
+            vec![format!("api.{DEFAULT_BASE_DOMAIN}")],
+            vec![format!("ui.{DEFAULT_BASE_DOMAIN}")],
+        )
+    }
+
+    pub fn with_domains(
+        api_addr: SocketAddr,
+        auth_address: String,
+        secret: &str,
+        base_domain: String,
+        port: u16,
+        api_hosts: Vec<String>,
+        ui_hosts: Vec<String>,
+    ) -> Self {
         let credential = if secret.is_empty() {
             String::new()
         } else {
@@ -87,58 +120,181 @@ impl Caddyfile {
             api_addr,
             auth_address,
             credential,
+            base_domain,
+            port,
+            api_hosts,
+            ui_hosts,
             apps: Vec::new(),
         }
     }
 
     pub fn add_app(&mut self, id: &str, upstream: &str) {
-        self.apps.push((id.to_string(), upstream.to_string()));
+        let default_host = DomainPattern::Exact(format!("{id}.{}", self.base_domain));
+        self.add_app_with_domains(id, upstream, vec![default_host]);
+    }
+
+    pub fn add_app_with_domains(&mut self, id: &str, upstream: &str, patterns: Vec<DomainPattern>) {
+        self.apps.push(CaddyAppRoute {
+            id: id.to_string(),
+            upstream: upstream.to_string(),
+            patterns,
+        });
+    }
+
+    fn render_app_route(&self, id: &str, upstream: &str, indent: &str) -> String {
+        let cred_line = if self.credential.is_empty() {
+            String::new()
+        } else {
+            format!("{indent}  {}\n", self.credential)
+        };
+        format!(
+            "{indent}route {{\n\
+             {indent} forward_auth {auth_address} {{\n\
+             {cred_line}\
+             {indent}  uri /check/{id}\n\
+             {indent} }}\n\
+             {indent} reverse_proxy {upstream}\n\
+             {indent}}}\n",
+            auth_address = self.auth_address,
+        )
     }
 
     pub fn render(&self) -> String {
-        let mut content = format!(
-            r#"{{
- admin off
- auto_https disable_redirects
- skip_install_trust
- servers {{
-  strict_sni_host on
- }}
-}}
-https://*.ak.localhost:8443 {{
- bind 127.0.0.1 [::1]
- tls internal
- @api host api.ak.localhost
- handle @api {{
-  reverse_proxy {api_addr}
- }}
- @ui host ui.ak.localhost
- handle @ui {{
-  reverse_proxy {api_addr}
- }}
-"#,
-            api_addr = self.api_addr,
+        let mut content = String::from(
+            "{\n\
+             \x20admin off\n\
+             \x20auto_https disable_redirects\n\
+             \x20skip_install_trust\n\
+             \x20servers {\n\
+             \x20 strict_sni_host on\n\
+             \x20}\n\
+             }\n",
         );
 
-        for (i, (id, upstream)) in self.apps.iter().enumerate() {
+        let api_base: Vec<&str> = self
+            .api_hosts
+            .iter()
+            .filter(|h| is_single_level_subdomain(h, &self.base_domain))
+            .map(String::as_str)
+            .collect();
+        let ui_base: Vec<&str> = self
+            .ui_hosts
+            .iter()
+            .filter(|h| is_single_level_subdomain(h, &self.base_domain))
+            .map(String::as_str)
+            .collect();
+
+        let mut app_exact_base: Vec<(usize, &CaddyAppRoute, Vec<&str>)> = Vec::new();
+        let mut app_wild_base: Option<&CaddyAppRoute> = None;
+
+        for (i, app) in self.apps.iter().enumerate() {
+            let mut exacts = Vec::new();
+            for pat in &app.patterns {
+                if pat.is_single_subdomain_of(&self.base_domain) {
+                    if let Some(host) = pat.as_exact() {
+                        exacts.push(host);
+                    }
+                } else if pat.is_wildcard_of(&self.base_domain) {
+                    app_wild_base = Some(app);
+                }
+            }
+            if !exacts.is_empty() {
+                app_exact_base.push((i, app, exacts));
+            }
+        }
+
+        let has_base_block = !api_base.is_empty()
+            || !ui_base.is_empty()
+            || !app_exact_base.is_empty()
+            || app_wild_base.is_some();
+
+        if has_base_block {
             content.push_str(&format!(
-                r#" @app_{i} host {id}.ak.localhost
- handle @app_{i} {{
-  route {{
-   forward_auth {auth_address} {{
-    {credential}
-    uri /check/{id}
-   }}
-   reverse_proxy {upstream}
-  }}
- }}
-"#,
-                auth_address = self.auth_address,
-                credential = self.credential,
+                "https://*.{base}:{port} {{\n\
+                 \x20bind 127.0.0.1 [::1]\n\
+                 \x20tls internal\n",
+                base = self.base_domain,
+                port = self.port,
+            ));
+
+            if !api_base.is_empty() {
+                content.push_str(&format!(
+                    " @api host {hosts}\n\
+                     \x20handle @api {{\n\
+                     \x20 reverse_proxy {api_addr}\n\
+                     \x20}}\n",
+                    hosts = api_base.join(" "),
+                    api_addr = self.api_addr,
+                ));
+            }
+
+            if !ui_base.is_empty() {
+                content.push_str(&format!(
+                    " @ui host {hosts}\n\
+                     \x20handle @ui {{\n\
+                     \x20 reverse_proxy {api_addr}\n\
+                     \x20}}\n",
+                    hosts = ui_base.join(" "),
+                    api_addr = self.api_addr,
+                ));
+            }
+
+            for (i, app, exacts) in &app_exact_base {
+                content.push_str(&format!(
+                    " @app_{i} host {hosts}\n\
+                     \x20handle @app_{i} {{\n",
+                    hosts = exacts.join(" "),
+                ));
+                content.push_str(&self.render_app_route(&app.id, &app.upstream, "  "));
+                content.push_str(" }\n");
+            }
+
+            if let Some(app) = app_wild_base {
+                content.push_str(" handle {\n");
+                content.push_str(&self.render_app_route(&app.id, &app.upstream, "  "));
+                content.push_str(" }\n");
+            } else {
+                content.push_str(" handle {\n  respond 404\n }\n");
+            }
+            content.push_str("}\n");
+        }
+
+        // Dedicated site blocks for custom exact hosts and wildcards outside `*.<base>`.
+        for host in self
+            .api_hosts
+            .iter()
+            .chain(self.ui_hosts.iter())
+            .filter(|h| !is_single_level_subdomain(h, &self.base_domain))
+        {
+            content.push_str(&format!(
+                "https://{host}:{port} {{\n\
+                 \x20bind 127.0.0.1 [::1]\n\
+                 \x20tls internal\n\
+                 \x20reverse_proxy {api_addr}\n\
+                 }}\n",
+                port = self.port,
+                api_addr = self.api_addr,
             ));
         }
 
-        content.push_str(" handle {\n  respond 404\n }\n}\n");
+        for app in &self.apps {
+            for pat in &app.patterns {
+                if pat.is_single_subdomain_of(&self.base_domain)
+                    || pat.is_wildcard_of(&self.base_domain)
+                {
+                    continue;
+                }
+                content.push_str(&format!(
+                    "https://{pat}:{port} {{\n\
+                     \x20bind 127.0.0.1 [::1]\n\
+                     \x20tls internal\n",
+                    port = self.port,
+                ));
+                content.push_str(&self.render_app_route(&app.id, &app.upstream, " "));
+                content.push_str("}\n");
+            }
+        }
+
         content
     }
 
@@ -336,6 +492,63 @@ mod tests {
         assert!(rendered.contains("uri /check/myide"));
         assert!(rendered.contains("reverse_proxy unix//tmp/ak/app-0.sock"));
         assert!(rendered.contains("respond 404"));
+    }
+
+    #[test]
+    fn renders_custom_domains_aliases_and_wildcards() {
+        let api_addr: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        let mut caddy = Caddyfile::with_domains(
+            api_addr,
+            "127.0.0.1:41235".into(),
+            "topsecret",
+            "ak.localhost".into(),
+            9443,
+            vec!["api.ak.localhost".into(), "api.local".into()],
+            vec!["ui.ak.localhost".into()],
+        );
+        caddy.add_app_with_domains(
+            "myide",
+            "unix//tmp/ak/app-0.sock",
+            vec![
+                DomainPattern::parse("ide.local").unwrap(),
+                DomainPattern::parse("*.ide.local").unwrap(),
+                DomainPattern::parse("code.ak.localhost").unwrap(),
+                DomainPattern::parse("*.myide.ak.localhost").unwrap(),
+            ],
+        );
+        let rendered = caddy.render();
+
+        assert!(rendered.contains("https://*.ak.localhost:9443 {"));
+        assert!(rendered.contains("@api host api.ak.localhost"));
+        assert!(rendered.contains("@ui host ui.ak.localhost"));
+        assert!(rendered.contains("@app_0 host code.ak.localhost"));
+        assert!(rendered.contains("https://api.local:9443 {"));
+        assert!(rendered.contains("https://ide.local:9443 {"));
+        assert!(rendered.contains("https://*.ide.local:9443 {"));
+        assert!(rendered.contains("https://*.myide.ak.localhost:9443 {"));
+        assert!(rendered.contains("uri /check/myide"));
+    }
+
+    #[test]
+    fn renders_base_wildcard_app_as_fallback_after_exact_hosts() {
+        let api_addr: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        let mut caddy = Caddyfile::new(api_addr, "127.0.0.1:41235".into(), "secret");
+        caddy.add_app_with_domains(
+            "exact",
+            "127.0.0.1:5000",
+            vec![DomainPattern::parse("exact.ak.localhost").unwrap()],
+        );
+        caddy.add_app_with_domains(
+            "catchall",
+            "127.0.0.1:5001",
+            vec![DomainPattern::parse("*.ak.localhost").unwrap()],
+        );
+        let rendered = caddy.render();
+
+        let exact_pos = rendered.find("@app_0 host exact.ak.localhost").unwrap();
+        let catchall_pos = rendered.find("uri /check/catchall").unwrap();
+        assert!(exact_pos < catchall_pos);
+        assert!(!rendered.contains("respond 404"));
     }
 
     #[test]

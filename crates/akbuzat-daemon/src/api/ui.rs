@@ -11,6 +11,7 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -28,18 +29,17 @@ fn host_without_port(host: &str) -> &str {
     trimmed.split(':').next().unwrap_or(trimmed)
 }
 
-fn allowed_ui_host(host: &str) -> bool {
-    matches!(
-        host_without_port(host).to_ascii_lowercase().as_str(),
-        "127.0.0.1" | "localhost" | "[::1]" | "ui.ak.localhost" | "api.ak.localhost"
-    )
+fn allowed_ui_host(host: &str, configured_hosts: &HashSet<String>) -> bool {
+    let normalized = host_without_port(host).to_ascii_lowercase();
+    matches!(normalized.as_str(), "127.0.0.1" | "localhost" | "[::1]")
+        || configured_hosts.contains(&normalized)
 }
 
-pub(crate) fn is_same_origin(headers: &HeaderMap) -> bool {
+pub(crate) fn is_same_origin(headers: &HeaderMap, configured_hosts: &HashSet<String>) -> bool {
     let Some(host) = headers.get(header::HOST).and_then(|v| v.to_str().ok()) else {
         return false;
     };
-    if !allowed_ui_host(host) {
+    if !allowed_ui_host(host, configured_hosts) {
         return false;
     }
     if headers
@@ -81,7 +81,7 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 pub(crate) fn session_cookie_token(api: &Api, headers: &HeaderMap) -> Option<String> {
-    if !is_same_origin(headers) {
+    if !is_same_origin(headers, &api.allowed_ui_hosts) {
         return None;
     }
     let candidate = cookie_value(headers, COOKIE_NAME)?;
@@ -142,7 +142,7 @@ async fn session_login(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if !is_same_origin(&headers) {
+    if !is_same_origin(&headers, &api.allowed_ui_hosts) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Some(token) = body.get("token").and_then(Value::as_str) else {
@@ -165,8 +165,8 @@ async fn session_login(
     res
 }
 
-async fn session_logout(headers: HeaderMap) -> Response {
-    if !is_same_origin(&headers) {
+async fn session_logout(State(api): State<Arc<Api>>, headers: HeaderMap) -> Response {
+    if !is_same_origin(&headers, &api.allowed_ui_hosts) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let secure = if is_https(&headers) { "; Secure" } else { "" };
@@ -253,26 +253,34 @@ mod tests {
 
     #[test]
     fn origin_and_host_policy_blocks_csrf() {
+        let allowed: HashSet<String> = [
+            "ui.ak.localhost".into(),
+            "api.ak.localhost".into(),
+            "panel.local".into(),
+        ]
+        .into_iter()
+        .collect();
+
         let mut h = HeaderMap::new();
         h.insert(header::HOST, "127.0.0.1:4188".parse().unwrap());
         h.insert(header::ORIGIN, "http://127.0.0.1:4188".parse().unwrap());
         h.insert("sec-fetch-site", "same-origin".parse().unwrap());
-        assert!(is_same_origin(&h));
+        assert!(is_same_origin(&h, &allowed));
 
         let mut evil_origin = h.clone();
         evil_origin.insert(
             header::ORIGIN,
             "https://myide.ak.localhost:8443".parse().unwrap(),
         );
-        assert!(!is_same_origin(&evil_origin));
+        assert!(!is_same_origin(&evil_origin, &allowed));
 
         let mut cross_site = h.clone();
         cross_site.insert("sec-fetch-site", "cross-site".parse().unwrap());
-        assert!(!is_same_origin(&cross_site));
+        assert!(!is_same_origin(&cross_site, &allowed));
 
         let mut evil_host = HeaderMap::new();
         evil_host.insert(header::HOST, "evil.example".parse().unwrap());
-        assert!(!is_same_origin(&evil_host));
+        assert!(!is_same_origin(&evil_host, &allowed));
 
         let mut ui_host = HeaderMap::new();
         ui_host.insert(header::HOST, "ui.ak.localhost:8443".parse().unwrap());
@@ -280,6 +288,11 @@ mod tests {
             header::ORIGIN,
             "https://ui.ak.localhost:8443".parse().unwrap(),
         );
-        assert!(is_same_origin(&ui_host));
+        assert!(is_same_origin(&ui_host, &allowed));
+
+        let mut custom_ui = HeaderMap::new();
+        custom_ui.insert(header::HOST, "panel.local:8443".parse().unwrap());
+        custom_ui.insert(header::ORIGIN, "https://panel.local:8443".parse().unwrap());
+        assert!(is_same_origin(&custom_ui, &allowed));
     }
 }

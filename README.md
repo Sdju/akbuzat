@@ -91,6 +91,37 @@ permissions = ["lifecycle.hold", "services.echo.copy", "events.emit.demo.done"]
 приложение командой `akbuzat apps stop`. После изменения конфигурации
 перезапустите демон.
 
+### Настройка доменов (опционально)
+
+По умолчанию каждое приложение получает адрес `<id>.ak.localhost:8443`.
+При необходимости домены можно настроить гибче — глобально в секции `[domains]`
+и индивидуально для каждого `[[apps]]`:
+
+```toml
+[domains]
+base = "ak.localhost"       # базовый суффикс (по умолчанию "ak.localhost")
+port = 8443                 # общий HTTPS-порт Caddy (по умолчанию 8443)
+api = "api.ak.localhost"    # домен API (по умолчанию "api.<base>")
+ui = "ui.ak.localhost"      # домен веб-панели (по умолчанию "ui.<base>")
+api_aliases = []            # дополнительные алиасы для API
+ui_aliases = []             # дополнительные алиасы для веб-панели
+
+[[apps]]
+id = "myide"
+argv = ["node", "examples/demo-app/server.mjs", "{port}"]
+cwd = "."
+lifetime = "tabs"
+grace_seconds = 5
+domain = "ide.localhost"                                # произвольный основной домен
+aliases = ["code.ak.localhost", "*.preview.localhost"]  # алиасы (точные и wildcard)
+wildcard = true                                         # также маршрутизировать *.ide.localhost
+```
+
+Все поля опциональны: если их не указывать, поведение полностью совпадает с
+режимом по умолчанию (`<id>.ak.localhost:8443`). Для произвольных не-`.localhost`
+доменов (например `*.local`) понадобится локальный резолвинг (`/etc/hosts` или
+dnsmasq) и выдача прав расширению на соответствующий домен для режима `tabs`.
+
 ## Безопасность
 
 Akbuzat рассчитан на доверенные локальные приложения. Они работают с правами

@@ -8,12 +8,17 @@ pub fn app_url(app_id: &str, path: &str) -> String {
     format!("https://{app_id}.ak.localhost:8443{clean}")
 }
 
-/// Launches the OS default browser for the given application URL without blocking.
-pub fn open_app_url(app_id: &str, path: &str) {
-    let url = app_url(app_id, path);
-    if let Err(err) = spawn_browser(&url) {
+/// Launches the OS default browser for the given URL without blocking.
+pub fn open_url(url: &str) {
+    if let Err(err) = spawn_browser(url) {
         eprintln!("tray open_url failed for {url}: {err}");
     }
+}
+
+/// Launches the OS default browser for the given default application URL without blocking.
+pub fn open_app_url(app_id: &str, path: &str) {
+    let url = app_url(app_id, path);
+    open_url(&url);
 }
 
 #[cfg(target_os = "linux")]

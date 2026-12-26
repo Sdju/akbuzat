@@ -42,12 +42,21 @@ pub async fn serve(dir: &Path) -> Result<()> {
     );
     let (auth_listener, tabs, auth_address, secret) = platform::listeners(&dir).await?;
     let config = Config::load(Path::new("akbuzat.toml"))?;
+    let domains = config.resolve_domains()?;
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let url = format!("http://{addr}/api/v1/rpc");
 
-    let mut caddy = Caddyfile::new(addr, auth_address, &secret);
+    let mut caddy = Caddyfile::with_domains(
+        addr,
+        auth_address,
+        &secret,
+        domains.base.clone(),
+        domains.port,
+        domains.api_hosts.clone(),
+        domains.ui_hosts.clone(),
+    );
     let mut apps = HashMap::new();
     let mut sessions = HashMap::new();
     let mut tray_specs = Vec::new();
@@ -65,14 +74,19 @@ pub async fn serve(dir: &Path) -> Result<()> {
             spec.validate()
                 .map_err(|err| format!("invalid tray config for {id}: {err}"))?;
         }
+        let app_domains = domains
+            .apps
+            .get(id)
+            .cloned()
+            .ok_or_else(|| format!("missing resolved domains for {id}"))?;
         let transport = app.resolved_transport();
         let endpoint = Endpoint::new(transport, &app.argv, &dir, i)?;
         let upstream = endpoint.upstream()?;
-        caddy.add_app(id, &upstream);
+        caddy.add_app_with_domains(id, &upstream, app_domains.patterns.clone());
 
         let key = id.clone();
         tray_specs.push((key.clone(), app.cwd.clone(), app.tray.clone()));
-        let mut instance = Instance::new(app, endpoint);
+        let mut instance = Instance::new(app, endpoint, app_domains);
         instance.api_url = url.clone();
         sessions.insert(key.clone(), instance.session.clone());
         apps.insert(key, Arc::new(Mutex::new(instance)));
@@ -93,6 +107,7 @@ pub async fn serve(dir: &Path) -> Result<()> {
         sessions,
         config.services,
         tray.clone(),
+        domains.allowed_ui_hosts(),
         &dir,
         &url,
     )?;
@@ -107,7 +122,7 @@ pub async fn serve(dir: &Path) -> Result<()> {
 
     let mut proxy = caddy.spawn(&dir)?;
     let auth = axum::serve(auth_listener, auth::router(reg.clone(), secret.clone())).into_future();
-    let updates = bridge::serve_snapshots(reg.clone(), tabs, secret);
+    let updates = bridge::serve_snapshots(reg.clone(), domains, tabs, secret);
     let shutdown = platform::shutdown();
     tokio::pin!(auth, updates, shutdown);
 

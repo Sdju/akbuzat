@@ -20,7 +20,11 @@ use akbuzat_core::{
 };
 use akbuzat_tunnel::GrantStore;
 use serde_json::{json, Value};
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+    sync::Arc,
+};
 use tokio::sync::broadcast;
 
 #[derive(Clone, Copy)]
@@ -68,6 +72,7 @@ pub(crate) struct Api {
     pub(crate) events: broadcast::Sender<Value>,
     pub(crate) client: reqwest::Client,
     pub(crate) tray: Arc<TrayManager>,
+    pub(crate) allowed_ui_hosts: HashSet<String>,
 }
 
 impl Api {
@@ -99,6 +104,7 @@ pub fn router(
     sessions: HashMap<String, SharedSession>,
     services: HashMap<String, ServiceConfig>,
     tray: Arc<TrayManager>,
+    allowed_ui_hosts: HashSet<String>,
     dir: &Path,
     url: &str,
 ) -> Result<(axum::Router, broadcast::Sender<Value>)> {
@@ -124,6 +130,7 @@ pub fn router(
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
         tray,
+        allowed_ui_hosts,
     });
     tokio::spawn(remote::watch(api.grants.clone(), api.clone()));
     Ok((

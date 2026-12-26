@@ -112,6 +112,7 @@ mod tests {
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             tray,
+            allowed_ui_hosts: Default::default(),
         };
         (api, session)
     }

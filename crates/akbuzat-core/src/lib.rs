@@ -4,6 +4,7 @@
 //! WebSocket transports, or filesystem storage.
 
 pub mod crypto;
+pub mod domain;
 pub mod id;
 pub mod peer;
 pub mod permissions;

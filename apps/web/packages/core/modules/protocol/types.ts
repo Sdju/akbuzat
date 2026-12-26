@@ -44,6 +44,8 @@ export type LeaseInfo = z.infer<typeof leaseSchema>;
 export const appStatusSchema = z.object({
   id: z.string(),
   running: z.boolean(),
+  url: z.string().nullable().optional(),
+  domains: z.array(z.string()).optional(),
   leases: z.array(leaseSchema).optional(),
 });
 

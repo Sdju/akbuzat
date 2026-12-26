@@ -220,6 +220,7 @@ mod tests {
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             tray: crate::tray::TrayManager::noop(&[]),
+            allowed_ui_hosts: Default::default(),
         };
         let caller = api.identify("operator").unwrap();
         let other = Caller {

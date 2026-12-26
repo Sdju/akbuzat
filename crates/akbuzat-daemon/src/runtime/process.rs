@@ -7,7 +7,7 @@ use crate::{
     state::session::SharedSession,
     tray::TrayManager,
 };
-use akbuzat_core::{crypto::token, Result};
+use akbuzat_core::{crypto::token, domain::AppDomains, Result};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -20,6 +20,7 @@ pub type Registry = Arc<HashMap<String, Arc<Mutex<Instance>>>>;
 
 pub struct Instance {
     app: AppConfig,
+    pub domains: AppDomains,
     pub session: SharedSession,
     pub tray: Option<Arc<TrayManager>>,
     pub api_url: String,
@@ -35,11 +36,12 @@ pub struct Instance {
 }
 
 impl Instance {
-    pub fn new(app: AppConfig, endpoint: Endpoint) -> Self {
+    pub fn new(app: AppConfig, endpoint: Endpoint, domains: AppDomains) -> Self {
         let session = SharedSession::default();
         session.lock().unwrap().permissions = app.permissions.clone();
         let endpoint_for_service = endpoint.http_base_url();
         Self {
+            domains,
             session,
             tray: None,
             api_url: String::new(),
@@ -138,18 +140,24 @@ impl Instance {
         self.endpoint.prepare()?;
         let credential = token()?;
         self.service_token = token()?;
-        let (child, group) = platform::spawn(
-            Command::new(&self.app.argv[0])
-                .args(self.app.argv[1..].iter().map(|a| self.endpoint.expand(a)))
-                .env("AKBUZAT_API", &self.api_url)
-                .env("AKBUZAT_APP_ID", &self.app.id)
-                .env("AKBUZAT_INSTANCE_ID", &self.app.id)
-                .env("AKBUZAT_TOKEN", &credential)
-                .env("AKBUZAT_SERVICE_TOKEN", &self.service_token)
-                .env_remove("AKBUZAT_RUNTIME")
-                .current_dir(&self.app.cwd)
-                .kill_on_drop(true),
-        )?;
+        let mut cmd = Command::new(&self.app.argv[0]);
+        cmd.args(self.app.argv[1..].iter().map(|a| self.endpoint.expand(a)))
+            .env("AKBUZAT_API", &self.api_url)
+            .env("AKBUZAT_APP_ID", &self.app.id)
+            .env("AKBUZAT_INSTANCE_ID", &self.app.id)
+            .env(
+                "AKBUZAT_APP_DOMAINS",
+                self.domains.pattern_strings().join(","),
+            )
+            .env("AKBUZAT_TOKEN", &credential)
+            .env("AKBUZAT_SERVICE_TOKEN", &self.service_token)
+            .env_remove("AKBUZAT_RUNTIME")
+            .current_dir(&self.app.cwd)
+            .kill_on_drop(true);
+        if let Some(url) = self.domains.primary_url("/") {
+            cmd.env("AKBUZAT_APP_URL", url.trim_end_matches('/'));
+        }
+        let (child, group) = platform::spawn(&mut cmd)?;
         eprintln!("starting {} pid={:?}", self.app.id, child.id());
         self.session.lock().unwrap().token = Some(credential);
         self.child = Some((child, group));
@@ -171,8 +179,8 @@ impl Instance {
             }
             if let Ok(mut conn) = self.endpoint.connect().await {
                 let req = format!(
-                    "GET /healthz HTTP/1.1\r\nHost: {}.ak.localhost:8443\r\nConnection: close\r\n\r\n",
-                    self.app.id
+                    "GET /healthz HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+                    self.domains.healthcheck_host_header()
                 );
                 conn.write_all(req.as_bytes()).await?;
                 let mut status = [0; 12];
@@ -223,6 +231,9 @@ mod tests {
             grace_seconds: 5,
             transport: Some(transport),
             tray: None,
+            domain: None,
+            aliases: vec![],
+            wildcard: false,
         };
         let endpoint = Endpoint::new(
             transport,
@@ -230,7 +241,8 @@ mod tests {
             &std::env::temp_dir(),
             std::process::id() as usize,
         )?;
-        let mut instance = Instance::new(app, endpoint);
+        let domains = AppDomains::default_for_app(&app.id);
+        let mut instance = Instance::new(app, endpoint, domains);
         for _ in 0..2 {
             assert!(!instance.ensure(false).await?);
             assert!(instance.ensure(true).await?);

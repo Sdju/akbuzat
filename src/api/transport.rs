@@ -56,7 +56,7 @@ async fn upgrade(
         Err(status) => status.into_response(),
     }
 }
-fn response(id: &Value, reply: Reply) -> Value {
+pub(super) fn response(id: &Value, reply: Reply) -> Value {
     match reply {
         Ok(result) => json!({"jsonrpc":"2.0","id":id,"result":result}),
         Err((code, message)) => {

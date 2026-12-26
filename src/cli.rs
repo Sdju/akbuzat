@@ -123,12 +123,28 @@ fn request(method: &str, params: Value) -> Value {
 
 pub async fn run(mut args: Vec<String>) -> Result<()> {
     if args[0] == "--help" || args[0] == "help" {
-        println!("akbuzat serve DIRECTORY | rpc | GROUP METHOD [ARGS] [--json] [--stdin]\nUse api methods or api describe METHOD. Set AKBUZAT_RUNTIME for operator commands.");
+        println!("akbuzat serve DIRECTORY | rpc | GROUP METHOD [ARGS] [--json] [--stdin]\nakbuzat hub serve ADDRESS | clients pair ID HUB PUBLIC_KEY [PERMISSION ...] | clients list | clients revoke ID | remote init | remote trust | remote GROUP METHOD [ARGS]\nUse api methods or api describe METHOD. Set AKBUZAT_RUNTIME for operator commands.");
         return Ok(());
     }
-    let client = Client::load()?;
+    if args[0] == "hub" && args.len() == 3 && args[1] == "serve" {
+        return crate::hub::serve(&args[2]).await;
+    }
+    if args[0] == "clients"
+        || (args[0] == "remote"
+            && matches!(args.get(1).map(String::as_str), Some("init" | "trust")))
+    {
+        return crate::tunnel::manage(&args);
+    }
+    let remote = args[0] == "remote";
+    if remote {
+        args.remove(0);
+    }
+    if args.is_empty() {
+        return Err("expected GROUP METHOD".into());
+    }
+    let client = if remote { None } else { Some(Client::load()?) };
     if args[0] == "rpc" {
-        return client.stream(None).await;
+        return client.ok_or("remote rpc unavailable")?.stream(None).await;
     }
     let cmd = if let Some(n) = args.iter().position(|a| a == "--") {
         args.split_off(n + 1)
@@ -193,12 +209,19 @@ pub async fn run(mut args: Vec<String>) -> Result<()> {
         if method != "lifecycle.hold" {
             return Err("expected lifecycle hold before --".into());
         }
-        return client.hold(params, &cmd).await;
+        return client
+            .ok_or("remote hold unavailable")?
+            .hold(params, &cmd)
+            .await;
     }
-    if method == "events.subscribe" {
-        return client.stream(Some(request(&method, params))).await;
-    }
-    let result = client.call(&method, params).await?;
+    let result = if let Some(client) = client {
+        if method == "events.subscribe" {
+            return client.stream(Some(request(&method, params))).await;
+        }
+        client.call(&method, params).await?
+    } else {
+        crate::tunnel::request(request(&method, params), method == "events.subscribe").await?
+    };
     if compact {
         println!("{result}")
     } else {

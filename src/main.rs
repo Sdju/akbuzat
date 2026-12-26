@@ -2,9 +2,11 @@ use std::future::IntoFuture;
 mod api;
 mod cli;
 mod endpoint;
+mod hub;
 mod native;
 mod platform;
 mod process;
+mod tunnel;
 
 use axum::{
     extract::{Path, State},

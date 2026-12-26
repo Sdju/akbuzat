@@ -1,3 +1,4 @@
+mod remote;
 pub mod service;
 pub mod session;
 mod transport;
@@ -69,6 +70,7 @@ pub fn router(
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
     });
+    tokio::spawn(remote::watch(dir.join("clients"), api.clone()));
     Ok(transport::router(api))
 }
 fn string<'a>(p: &'a Value, key: &str) -> std::result::Result<&'a str, Error> {
@@ -78,21 +80,40 @@ fn string<'a>(p: &'a Value, key: &str) -> std::result::Result<&'a str, Error> {
         .ok_or(INVALID)
 }
 
+#[derive(Clone, Copy)]
+enum Principal<'a> {
+    Operator,
+    App(&'a str),
+    Remote,
+}
 struct Caller<'a> {
-    app: Option<&'a str>,
+    principal: Principal<'a>,
     token: &'a str,
     permissions: Vec<String>,
 }
-impl Caller<'_> {
+impl<'a> Caller<'a> {
+    fn app(&self) -> Option<&'a str> {
+        if let Principal::App(id) = self.principal {
+            Some(id)
+        } else {
+            None
+        }
+    }
+    fn admin(&self) -> bool {
+        matches!(self.principal, Principal::Operator)
+    }
+    fn remote(&self) -> bool {
+        matches!(self.principal, Principal::Remote)
+    }
     fn allows(&self, key: &str) -> bool {
-        self.app.is_none() || self.permissions.iter().any(|p| p == key)
+        self.admin() || self.permissions.iter().any(|p| p == key)
     }
 }
 impl Api {
     fn identify<'a>(&'a self, token: &'a str) -> Option<Caller<'a>> {
         if token == self.admin {
             return Some(Caller {
-                app: None,
+                principal: Principal::Operator,
                 token,
                 permissions: vec![],
             });
@@ -100,13 +121,26 @@ impl Api {
         self.sessions.iter().find_map(|(id, session)| {
             let session = session.lock().unwrap();
             (session.token.as_deref() == Some(token)).then(|| Caller {
-                app: Some(id),
+                principal: Principal::App(id),
                 token,
                 permissions: session.permissions.clone(),
             })
         })
     }
     async fn dispatch(&self, caller: &Caller<'_>, method: &str, p: &Value) -> Reply {
+        if caller.remote()
+            && !matches!(
+                method,
+                "apps.list"
+                    | "apps.get"
+                    | "apps.start"
+                    | "apps.stop"
+                    | "services.list"
+                    | "services.call"
+            )
+        {
+            return Err(DENIED);
+        }
         let (_, args) = METHODS
             .iter()
             .find(|(m, _)| *m == method)
@@ -133,19 +167,27 @@ impl Api {
                 Ok(json!({"method":name,"params":a}))
             }
             "self.get" => Ok(
-                json!({"app":caller.app,"admin":caller.app.is_none(),"permissions":caller.permissions}),
+                json!({"app":caller.app(),"admin":caller.admin(),"permissions":caller.permissions}),
             ),
             "apps.list" => {
-                if !caller.allows("apps.list") {
+                if !caller.remote() && !caller.allows("apps.list") {
                     return Err(DENIED);
                 }
-                let mut ids = self.reg.keys().collect::<Vec<_>>();
+                let mut ids = self
+                    .reg
+                    .keys()
+                    .filter(|id| !caller.remote() || caller.allows(&format!("apps.get.{id}")))
+                    .collect::<Vec<_>>();
                 ids.sort();
                 Ok(json!(ids))
             }
             "apps.get" | "apps.start" | "apps.stop" => {
                 let id = string(p, "id")?;
-                if caller.app.is_some() && !(method == "apps.get" && caller.app == Some(id)) {
+                if caller.remote() {
+                    if !caller.allows(&format!("{method}.{id}")) {
+                        return Err(DENIED);
+                    }
+                } else if !(caller.admin() || method == "apps.get" && caller.app() == Some(id)) {
                     return Err(DENIED);
                 }
                 let mut app = self.reg.get(id).ok_or(MISSING)?.lock().await;
@@ -157,6 +199,9 @@ impl Api {
                 if method == "apps.stop" {
                     app.stop().await;
                 }
+                if caller.remote() {
+                    return Ok(json!({"id":id,"running":app.running()}));
+                }
                 Ok(
                     json!({"id":id,"running":app.running(),"leases":app.session.lock().unwrap().list()}),
                 )
@@ -165,18 +210,17 @@ impl Api {
                 let id = if p.get("app").is_some() {
                     string(p, "app")?
                 } else {
-                    caller.app.ok_or(INVALID)?
+                    caller.app().ok_or(INVALID)?
                 };
-                if caller.app.is_some()
-                    && (caller.app != Some(id) || !caller.allows("lifecycle.hold"))
+                if !caller.admin() && (caller.app() != Some(id) || !caller.allows("lifecycle.hold"))
                 {
                     return Err(DENIED);
                 }
                 let mut session = self.sessions.get(id).ok_or(MISSING)?.lock().unwrap();
-                if caller.app.is_some() && session.token.as_deref() != Some(caller.token) {
+                if !caller.admin() && session.token.as_deref() != Some(caller.token) {
                     return Err(DENIED);
                 }
-                session.update(m, p, caller.token, caller.app.is_none())
+                session.update(m, p, caller.token, caller.admin())
             }
             "services.list" => Ok(json!(self
                 .services
@@ -193,7 +237,7 @@ impl Api {
                 }
                 let _ = self
                     .events
-                    .send(json!({"topic":topic,"source":caller.app,"data":p["data"]}));
+                    .send(json!({"topic":topic,"source":caller.app(),"data":p["data"]}));
                 Ok(json!(true))
             }
             _ => Err((-32006, "requires a streaming connection")),

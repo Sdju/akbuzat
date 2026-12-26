@@ -122,6 +122,9 @@ impl Api {
                         .clone()
                         .ok_or((-32010, "HTTP services require TCP"))?;
                     if !instance.running() {
+                        if caller.remote() && !caller.allows(&format!("apps.start.{app}")) {
+                            return Err(DENIED);
+                        }
                         instance.ensure(true).await.map_err(|_| FAILED)?;
                         instance.background();
                     }
@@ -207,7 +210,7 @@ mod tests {
         };
         let caller = api.identify("operator").unwrap();
         let other = Caller {
-            app: Some("demo"),
+            principal: Principal::App("demo"),
             token: "app",
             permissions: vec![],
         };

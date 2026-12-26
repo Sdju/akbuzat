@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+"""Linux integration test. Run after cargo build, separately from test-api."""
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import subprocess as sp
+import tempfile
+import time
+from contextlib import ExitStack
+
+os.chdir(Path(__file__).resolve().parents[1])
+exe = "target/debug/akbuzat"
+
+
+def run(directory, *args, stdin=None, error=None):
+    result = sp.run([exe, *args], env=dict(os.environ, AKBUZAT_RUNTIME=str(directory)),
+                    input=stdin, text=True, capture_output=True, timeout=15)
+    if error is None:
+        assert result.returncode == 0, (args, result.stderr)
+    else:
+        assert result.returncode and error in result.stderr, (args, result)
+    return result.stdout.strip()
+
+
+def stop(proc):
+    if proc.poll() is None:
+        proc.terminate()
+        proc.wait(10)
+
+
+def start(*args, **kwargs):
+    proc = sp.Popen(args, **kwargs)
+    stack.callback(stop, proc)
+    return proc
+
+
+def read_event(proc):
+    assert select.select([proc.stdout], [], [], 4)[0], "event timeout"
+    return json.loads(proc.stdout.readline())
+
+
+with ExitStack() as stack:
+    pc, phone, tablet, wrong = [
+        Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/tmp")))
+        for _ in range(4)
+    ]
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        addr = "127.0.0.1:%d" % sock.getsockname()[1]
+    hub = start(exe, "hub", "serve", addr)
+    log = stack.enter_context((pc / "server.log").open("w"))
+    daemon = start("scripts/run", str(pc), stdout=log, stderr=log)
+    for _ in range(100):
+        if (pc / "client.json").exists():
+            break
+        assert daemon.poll() is None, (pc / "server.log").read_text()
+        time.sleep(.05)
+    for client, name, grants in [
+        (phone, "phone", ["apps.get.myide", "services.echo.copy", "services.demo.identity",
+                          "events.subscribe.@operator.demo.done"]),
+        (tablet, "tablet", ["apps.start.myide"]),
+    ]:
+        key = run(client, "remote", "init")
+        invitation = run(pc, "clients", "pair", name, "ws://" + addr, key, *grants)
+        run(client, "remote", "trust", stdin=invitation)
+    assert json.loads(run(phone, "remote", "apps", "list")) == ["myide"]
+    assert json.loads(run(tablet, "remote", "apps", "list")) == []
+    denied = "permission denied"
+    run(phone, "remote", "apps", "start", "myide", error=denied)
+    run(phone, "remote", "services", "call", "demo.identity", error=denied)
+    run(tablet, "remote", "services", "call", "echo.copy", error=denied)
+    run(phone, "remote", "events", "subscribe", "demo.done", "--source", "myide", error=denied)
+    run(phone, "remote", "lifecycle", "list", "--app", "myide", error=denied)
+    assert json.loads(run(phone, "remote", "apps", "get", "myide")) == dict(id="myide", running=False)
+    assert json.loads(run(tablet, "remote", "apps", "start", "myide"))["running"]
+    assert json.loads(run(phone, "remote", "services", "call", "echo.copy", "--value", "secret")) == {"value": "secret"}
+    run(wrong, "remote", "init")
+    run(wrong, "remote", "trust", stdin=invitation)
+    run(wrong, "remote", "apps", "list", error="")
+    assert json.loads(run(tablet, "remote", "apps", "list")) == []
+    stop(hub)
+    start(exe, "hub", "serve", addr)
+    time.sleep(.5)
+    sub = start(exe, "remote", "events", "subscribe", "demo.done",
+                env=dict(os.environ, AKBUZAT_RUNTIME=str(phone)), stdout=sp.PIPE,
+                stderr=sp.PIPE, text=True)
+    assert read_event(sub)["result"]
+    run(pc, "events", "emit", "demo.done")
+    assert read_event(sub)["params"]["topic"] == "demo.done"
+    run(pc, "clients", "revoke", "phone")
+    assert sub.wait(3) != 0
+    run(phone, "remote", "apps", "list", error="404")
+    assert json.loads(run(tablet, "remote", "apps", "list")) == []
+    print("Hub pairing, scopes, cold start, wrong key, restart, events and revocation OK")

@@ -2,7 +2,7 @@
 
 use crate::api::{ui::session_cookie_token, Api};
 use akbuzat_core::{
-    permissions::event_subscribe_scope,
+    permissions::{event_subscribe_scope, tray_action_topic, TRAY_MANAGE},
     rpc::{
         event_notification, required_string, response_envelope, INVALID_REQUEST, PARSE_ERROR,
         PERMISSION_DENIED,
@@ -95,7 +95,10 @@ async fn handle(
         Some(caller) => match (method, topics) {
             ("events.subscribe" | "events.unsubscribe", Some(topics)) => {
                 required_string(&params, "topic").and_then(|topic| {
-                    if !caller.allows(&event_subscribe_scope(topic)) {
+                    let allowed_own_tray = caller.app().is_some_and(|app| {
+                        caller.allows(TRAY_MANAGE) && topic == tray_action_topic(app)
+                    });
+                    if !allowed_own_tray && !caller.allows(&event_subscribe_scope(topic)) {
                         return Err(PERMISSION_DENIED);
                     }
                     if method == "events.subscribe" {

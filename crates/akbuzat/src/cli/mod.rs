@@ -9,6 +9,7 @@ mod lifecycle;
 mod meta;
 mod remote;
 mod services;
+mod tray;
 
 use crate::{
     cli::{
@@ -21,6 +22,7 @@ use crate::{
         meta::{ApiCommand, CallArgs, HubCommand, SelfCommand},
         remote::RemoteCommand,
         services::ServicesCommand,
+        tray::TrayCommand,
     },
     client::{OperatorClient, RuntimeConfig},
 };
@@ -187,6 +189,12 @@ pub enum RpcCommand {
         command: EventsCommand,
     },
 
+    /// Manage system tray icons and menus for applications.
+    Tray {
+        #[command(subcommand)]
+        command: TrayCommand,
+    },
+
     /// Call any JSON-RPC method directly by full name.
     Call(CallArgs),
 }
@@ -240,6 +248,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Lifecycle { command } => lifecycle::run(command, ctx).await,
         RpcCommand::Services { command } => services::run(command, ctx).await,
         RpcCommand::Events { command } => events::run(command, ctx).await,
+        RpcCommand::Tray { command } => tray::run(command, ctx).await,
         RpcCommand::Call(args) => meta::run_call(args, ctx).await,
     }
 }

@@ -117,6 +117,7 @@ mod tests {
             services: HashMap::new(),
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
+            tray: crate::tray::TrayManager::noop(&[]),
         };
         let caller = Caller {
             principal: Principal::App("demo"),

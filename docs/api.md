@@ -145,6 +145,84 @@ events.subscribe, events.unsubscribe и events.emit. Разрешения на �
 Разрешения ограничивают вызовы через API. Приложения под тем же пользователем
 ОС могут читать файлы демона. Прототип рассчитан на доверенные приложения.
 
+## Системный трей
+
+Akbuzat может управлять иконками и контекстными меню приложений в системном трее
+без нативных биндингов на стороне самого приложения:
+
+- **Linux**: D-Bus (`org.kde.StatusNotifierItem` + `com.canonical.dbusmenu`) без GTK и libappindicator.
+- **Windows**: нативный Win32 `Shell_NotifyIconW` и `CreatePopupMenu`.
+- **macOS**: кэшированный AppKit-помощник (`NSStatusBar`).
+- Для отключения трея в headless-окружении укажите `[tray] enabled = false` в `akbuzat.toml`
+  или переменную `AKBUZAT_NO_TRAY=1`.
+
+### Декларативная настройка в `akbuzat.toml`
+
+Иконка и меню из конфига работают даже когда процесс приложения остановлен
+(действие `open_url` открывает адрес приложения и запускает его по запросу):
+
+```toml
+[[apps]]
+id = "myide"
+argv = ["node", "examples/demo-app/server.mjs", "{port}"]
+cwd = "."
+lifetime = "tabs"
+grace_seconds = 5
+permissions = ["lifecycle.hold", "tray.manage"]
+
+[apps.tray]
+title = "My IDE"
+tooltip = "Рабочее пространство My IDE"
+icon = "utilities-terminal"
+click = { type = "open_url", path = "/" }
+items = [
+  { id = "open", label = "Открыть", action = { type = "open_url", path = "/" } },
+  { id = "settings", label = "Настройки", action = { type = "open_url", path = "/settings" } },
+  { separator = true },
+  { id = "stop", label = "Остановить", action = { type = "app_stop" } },
+]
+```
+
+Поддерживаемые действия (`action` и `click`): `open_url` (`path` должен начинаться с `/`),
+`app_start`, `app_stop`, `app_restart` и `event` (`id`, опционально `data`).
+
+### Динамическое управление через RPC, CLI и SDK
+
+С разрешением `tray.manage` запущенное приложение может обновлять иконку (путь к файлу,
+имя системной иконки или `{"pngBase64": "..."}`), `title`, `tooltip`, `status`
+(`active`, `passive`, `attention`) и дерево `items` (включая `enabled`, `checked`,
+`separator: true` и вложенные подменю `items`). После остановки приложения динамическое
+состояние автоматически очищается и возвращается к декларативному (если оно задано).
+
+```sh
+akbuzat tray list
+akbuzat tray get --app myide
+akbuzat tray set --app myide --title "Сборка..." --status attention
+akbuzat tray clear --app myide
+```
+
+События кликов с типом `event` доставляются в тему `tray.action.<app_id>`
+(разрешение `tray.manage` автоматически даёт право подписки на собственную тему):
+
+```ts
+import {akbuzat} from './sdk/ts/akbuzat.ts'
+
+const api = akbuzat(process.env)
+await api.tray.set({
+  title: 'My IDE',
+  tooltip: 'Готово к работе',
+  items: [
+    {id: 'open', label: 'Открыть', action: {type: 'open_url', path: '/'}},
+    {id: 'sync', label: 'Синхронизировать'},
+    {separator: true},
+    {id: 'stop', label: 'Остановить', action: {type: 'app_stop'}},
+  ],
+})
+const sub = await api.tray.onAction((ev) => {
+  if (ev.id === 'sync') console.log('Запрошена синхронизация')
+})
+```
+
 ## Проверки
 
 После сборки запустите на Linux `tests/api/run` (Node.js 22.6+, curl,

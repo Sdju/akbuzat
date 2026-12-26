@@ -6,6 +6,7 @@ pub mod control;
 pub mod platform;
 pub mod runtime;
 pub mod state;
+pub mod tray;
 
 use crate::{
     config::Config,
@@ -49,6 +50,7 @@ pub async fn serve(dir: &Path) -> Result<()> {
     let mut caddy = Caddyfile::new(addr, auth_address, &secret);
     let mut apps = HashMap::new();
     let mut sessions = HashMap::new();
+    let mut tray_specs = Vec::new();
 
     for (i, app) in config.apps.into_iter().enumerate() {
         let id = &app.id;
@@ -59,12 +61,17 @@ pub async fn serve(dir: &Path) -> Result<()> {
         {
             return Err(format!("invalid or duplicate app {id}").into());
         }
+        if let Some(spec) = &app.tray {
+            spec.validate()
+                .map_err(|err| format!("invalid tray config for {id}: {err}"))?;
+        }
         let transport = app.resolved_transport();
         let endpoint = Endpoint::new(transport, &app.argv, &dir, i)?;
         let upstream = endpoint.upstream()?;
         caddy.add_app(id, &upstream);
 
         let key = id.clone();
+        tray_specs.push((key.clone(), app.cwd.clone(), app.tray.clone()));
         let mut instance = Instance::new(app, endpoint);
         instance.api_url = url.clone();
         sessions.insert(key.clone(), instance.session.clone());
@@ -74,8 +81,27 @@ pub async fn serve(dir: &Path) -> Result<()> {
         return Err("no apps".into());
     }
 
+    let (tray_backend, tray_rx) = tray::create_backend(&dir, config.tray.enabled);
+    let tray = tray::TrayManager::new(&tray_specs, tray_backend);
+    for entry in apps.values() {
+        entry.lock().await.tray = Some(tray.clone());
+    }
+
     let reg: Registry = Arc::new(apps);
-    let router_api = api::router(reg.clone(), sessions, config.services, &dir, &url)?;
+    let (router_api, events) = api::router(
+        reg.clone(),
+        sessions,
+        config.services,
+        tray.clone(),
+        &dir,
+        &url,
+    )?;
+    tokio::spawn(tray::dispatch_events(
+        tray.clone(),
+        reg.clone(),
+        events,
+        tray_rx,
+    ));
     let rpc = axum::serve(listener, router_api).into_future();
     tokio::pin!(rpc);
 
@@ -103,6 +129,7 @@ pub async fn serve(dir: &Path) -> Result<()> {
         }
     };
 
+    tray.shutdown();
     let _ = proxy.kill().await;
     for entry in reg.values() {
         entry.lock().await.stop().await;

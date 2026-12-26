@@ -56,6 +56,10 @@ impl Api {
             "services.cancel" => self.services_cancel(caller, required_string(params, "id")?),
             "services.call" => self.services_call(caller, params).await,
             "events.emit" => self.events_emit(caller, params),
+            "tray.list" => self.tray_list(caller),
+            "tray.get" => self.tray_get(caller, params),
+            "tray.set" => self.tray_set(caller, params),
+            "tray.clear" => self.tray_clear(caller, params),
             _ => Err(STREAM_REQUIRED),
         }
     }
@@ -86,6 +90,7 @@ mod tests {
             pending: Default::default(),
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
+            tray: crate::tray::TrayManager::noop(&[]),
         };
         let caller = api.identify("app-secret").unwrap();
         for (method, params) in [

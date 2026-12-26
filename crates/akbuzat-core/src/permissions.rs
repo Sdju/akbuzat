@@ -2,7 +2,9 @@
 
 pub const APPS_LIST: &str = "apps.list";
 pub const LIFECYCLE_HOLD: &str = "lifecycle.hold";
+pub const TRAY_MANAGE: &str = "tray.manage";
 pub const OPERATOR_SOURCE: &str = "@operator";
+pub const TRAY_SOURCE: &str = "@tray";
 
 pub fn is_remote_rpc_method_allowed(method: &str) -> bool {
     matches!(
@@ -41,4 +43,8 @@ pub fn event_subscribe_scope(topic: &str) -> String {
 
 pub fn remote_event_subscribe_scope(source: &str, topic: &str) -> String {
     format!("events.subscribe.{source}.{topic}")
+}
+
+pub fn tray_action_topic(app_id: &str) -> String {
+    format!("tray.action.{app_id}")
 }

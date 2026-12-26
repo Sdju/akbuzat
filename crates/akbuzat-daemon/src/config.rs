@@ -1,6 +1,6 @@
 //! Daemon configuration parsed from `akbuzat.toml`.
 
-use akbuzat_core::{id::valid_id, Result};
+use akbuzat_core::{id::valid_id, tray::TraySpec, Result};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
@@ -14,6 +14,25 @@ pub struct Config {
     pub apps: Vec<AppConfig>,
     #[serde(default)]
     pub services: HashMap<String, ServiceConfig>,
+    #[serde(default)]
+    pub tray: TrayConfig,
+}
+
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct TrayConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl Default for TrayConfig {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Config {
@@ -34,6 +53,8 @@ pub struct AppConfig {
     pub cwd: PathBuf,
     pub lifetime: Lifetime,
     pub grace_seconds: u32,
+    #[serde(default)]
+    pub tray: Option<TraySpec>,
 }
 
 impl AppConfig {

@@ -7,9 +7,13 @@ mod events;
 mod remote;
 mod services;
 mod transport;
+mod tray;
 mod ui;
 
-use crate::{config::ServiceConfig, runtime::process::Registry, state::session::SharedSession};
+use crate::{
+    config::ServiceConfig, runtime::process::Registry, state::session::SharedSession,
+    tray::TrayManager,
+};
 use akbuzat_core::{
     crypto::{ct_eq, token},
     Result,
@@ -63,6 +67,7 @@ pub(crate) struct Api {
     pub(crate) pending: services::PendingOperations,
     pub(crate) events: broadcast::Sender<Value>,
     pub(crate) client: reqwest::Client,
+    pub(crate) tray: Arc<TrayManager>,
 }
 
 impl Api {
@@ -93,9 +98,10 @@ pub fn router(
     reg: Registry,
     sessions: HashMap<String, SharedSession>,
     services: HashMap<String, ServiceConfig>,
+    tray: Arc<TrayManager>,
     dir: &Path,
     url: &str,
-) -> Result<axum::Router> {
+) -> Result<(axum::Router, broadcast::Sender<Value>)> {
     for (name, svc) in &services {
         svc.validate(name, |app| reg.contains_key(app))?;
     }
@@ -104,6 +110,7 @@ pub fn router(
         dir.join("client.json"),
         serde_json::to_vec(&json!({"url": url, "token": admin}))?,
     )?;
+    let events = broadcast::channel(128).0;
     let api = Arc::new(Api {
         grants: GrantStore::new(dir.join("clients")),
         reg,
@@ -111,12 +118,16 @@ pub fn router(
         admin,
         services,
         pending: Default::default(),
-        events: broadcast::channel(128).0,
+        events: events.clone(),
         client: reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
+        tray,
     });
     tokio::spawn(remote::watch(api.grants.clone(), api.clone()));
-    Ok(transport::router(api.clone()).merge(ui::router(api)))
+    Ok((
+        transport::router(api.clone()).merge(ui::router(api)),
+        events,
+    ))
 }

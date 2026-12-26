@@ -5,6 +5,7 @@ use crate::{
     platform,
     runtime::endpoint::Endpoint,
     state::session::SharedSession,
+    tray::TrayManager,
 };
 use akbuzat_core::{crypto::token, Result};
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -20,6 +21,7 @@ pub type Registry = Arc<HashMap<String, Arc<Mutex<Instance>>>>;
 pub struct Instance {
     app: AppConfig,
     pub session: SharedSession,
+    pub tray: Option<Arc<TrayManager>>,
     pub api_url: String,
     pub endpoint_for_service: Option<String>,
     pub service_token: String,
@@ -39,6 +41,7 @@ impl Instance {
         let endpoint_for_service = endpoint.http_base_url();
         Self {
             session,
+            tray: None,
             api_url: String::new(),
             endpoint_for_service,
             service_token: String::new(),
@@ -84,6 +87,9 @@ impl Instance {
     fn clear(&mut self) {
         self.child = None;
         self.session.lock().unwrap().reset();
+        if let Some(tray) = &self.tray {
+            tray.clear_session_dynamic(&self.app.id);
+        }
         self.held = false;
         self.detached = false;
         self.deadline = None;
@@ -181,6 +187,9 @@ impl Instance {
 
     pub async fn stop(&mut self) {
         self.session.lock().unwrap().reset();
+        if let Some(tray) = &self.tray {
+            tray.clear_session_dynamic(&self.app.id);
+        }
         self.held = false;
         self.detached = false;
         self.deadline = None;
@@ -213,6 +222,7 @@ mod tests {
             lifetime: Lifetime::Tabs,
             grace_seconds: 5,
             transport: Some(transport),
+            tray: None,
         };
         let endpoint = Endpoint::new(
             transport,

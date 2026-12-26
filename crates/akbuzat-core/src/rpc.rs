@@ -51,6 +51,13 @@ pub const METHODS: &[(&str, &str)] = &[
     ("events.emit", "topic data?"),
     ("events.subscribe", "topic"),
     ("events.unsubscribe", "topic"),
+    ("tray.list", ""),
+    ("tray.get", "app?"),
+    (
+        "tray.set",
+        "app? title? tooltip? icon? status? click? items?",
+    ),
+    ("tray.clear", "app?"),
 ];
 
 pub fn find_method(method: &str) -> Option<&'static (&'static str, &'static str)> {

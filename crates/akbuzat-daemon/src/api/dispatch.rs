@@ -54,6 +54,9 @@ impl Api {
             "apps.logs" => self.apps_logs(caller, params).await,
             "apps.add" => self.apps_add(caller, params).await,
             "apps.remove" => self.apps_remove(caller, params).await,
+            "autostart.status" => self.autostart_status(caller).await,
+            "autostart.run" => self.autostart_run(caller, params).await,
+            "autostart.set" => self.autostart_set(caller, params).await,
             "config.reload" => self.config_reload(caller).await,
             m if m.starts_with("lifecycle.") => self.lifecycle_command(caller, m, params),
             "services.list" => self.services_list(caller),
@@ -95,6 +98,7 @@ mod tests {
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             tray: crate::tray::TrayManager::noop(&[]),
+            autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),
             control: None,
         };

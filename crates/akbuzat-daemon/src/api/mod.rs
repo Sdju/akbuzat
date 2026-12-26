@@ -1,6 +1,7 @@
 //! Operator, application, and remote JSON-RPC API, HTTP/WS transports, and embedded Web UI.
 
 mod apps;
+mod autostart;
 mod clients;
 mod dispatch;
 mod events;
@@ -12,7 +13,7 @@ mod ui;
 
 use crate::{
     config::{Config, ResolvedDomains, ServiceConfig},
-    runtime::{caddy::Caddyfile, process::Registry},
+    runtime::{autostart::AutostartManager, caddy::Caddyfile, process::Registry},
     state::session::SharedSession,
     tray::TrayManager,
 };
@@ -131,6 +132,7 @@ pub(crate) struct Api {
     pub(crate) events: broadcast::Sender<Value>,
     pub(crate) client: reqwest::Client,
     pub(crate) tray: Arc<TrayManager>,
+    pub(crate) autostart: Arc<AutostartManager>,
     pub(crate) allowed_ui_hosts: RwLock<HashSet<String>>,
     pub(crate) control: Option<Arc<RuntimeControl>>,
 }
@@ -176,6 +178,7 @@ pub fn router(
     sessions: HashMap<String, SharedSession>,
     services: HashMap<String, ServiceConfig>,
     tray: Arc<TrayManager>,
+    autostart: Arc<AutostartManager>,
     allowed_ui_hosts: HashSet<String>,
     control: Option<Arc<RuntimeControl>>,
     dir: &Path,
@@ -206,6 +209,7 @@ pub fn router(
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
         tray,
+        autostart,
         allowed_ui_hosts: RwLock::new(allowed_ui_hosts),
         control,
     });

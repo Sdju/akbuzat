@@ -97,6 +97,10 @@ pub fn status(dir: &Path) -> Result<DaemonStatus> {
 }
 
 pub async fn start(dir: &Path) -> Result<DaemonStatus> {
+    start_with_options(dir, false).await
+}
+
+pub async fn start_with_options(dir: &Path, no_autostart: bool) -> Result<DaemonStatus> {
     let dir = ensure_runtime_dir(dir)?;
     let current = status(&dir)?;
     if current.running {
@@ -113,8 +117,11 @@ pub async fn start(dir: &Path) -> Result<DaemonStatus> {
 
     let exe = std::env::current_exe()?;
     let mut cmd = Command::new(exe);
-    cmd.arg("serve")
-        .arg(&dir)
+    cmd.arg("serve");
+    if no_autostart {
+        cmd.arg("--no-autostart");
+    }
+    cmd.arg(&dir)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::from(stderr_file));
@@ -179,8 +186,12 @@ pub async fn stop(dir: &Path) -> Result<DaemonStatus> {
 }
 
 pub async fn restart(dir: &Path) -> Result<DaemonStatus> {
+    restart_with_options(dir, false).await
+}
+
+pub async fn restart_with_options(dir: &Path, no_autostart: bool) -> Result<DaemonStatus> {
     let _ = stop(dir).await?;
-    start(dir).await
+    start_with_options(dir, no_autostart).await
 }
 
 pub async fn logs(dir: &Path, lines: usize, follow: bool) -> Result<()> {

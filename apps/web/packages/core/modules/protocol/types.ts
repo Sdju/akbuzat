@@ -66,6 +66,69 @@ export const configReloadResultSchema = z.object({
 
 export type ConfigReloadResult = z.infer<typeof configReloadResultSchema>;
 
+export const restartPolicySchema = z.enum(["no", "on-failure", "always"]);
+export type RestartPolicy = z.infer<typeof restartPolicySchema>;
+
+export const autostartPhaseSchema = z.enum([
+  "pending",
+  "waiting-deps",
+  "delayed",
+  "starting",
+  "retrying",
+  "running",
+  "failed",
+  "skipped",
+  "stopped",
+]);
+export type AutostartPhase = z.infer<typeof autostartPhaseSchema>;
+
+export const autostartAppStatusSchema = z.object({
+  id: z.string(),
+  autostart: z.boolean(),
+  implicitDependency: z.boolean(),
+  order: z.number(),
+  delaySeconds: z.number(),
+  restart: restartPolicySchema,
+  restartDelaySeconds: z.number().optional(),
+  maxRestarts: z.number().nullable().optional(),
+  dependsOn: z.array(z.string()),
+  phase: autostartPhaseSchema,
+  running: z.boolean(),
+  attempts: z.number(),
+  restarts: z.number(),
+  restartPending: z.boolean().optional(),
+  nextRestartInMs: z.number().nullable().optional(),
+  restartExhausted: z.boolean().optional(),
+  lastExitCode: z.number().nullable().optional(),
+  lastError: z.string().nullable().optional(),
+  startedAtMs: z.number().nullable().optional(),
+  finishedAtMs: z.number().nullable().optional(),
+});
+export type AutostartAppStatus = z.infer<typeof autostartAppStatusSchema>;
+
+export const autostartStatusSchema = z.object({
+  enabled: z.boolean(),
+  configEnabled: z.boolean(),
+  disabledByEnv: z.boolean(),
+  maxConcurrency: z.number(),
+  retries: z.number(),
+  retryDelaySeconds: z.number(),
+  running: z.boolean(),
+  runId: z.number(),
+  startedAtMs: z.number().nullable().optional(),
+  finishedAtMs: z.number().nullable().optional(),
+  apps: z.array(autostartAppStatusSchema),
+});
+export type AutostartStatus = z.infer<typeof autostartStatusSchema>;
+
+export const autostartRunResultSchema = z.object({
+  started: z.boolean(),
+  runId: z.number(),
+  queued: z.array(z.string()),
+  reason: z.string().optional(),
+});
+export type AutostartRunResult = z.infer<typeof autostartRunResultSchema>;
+
 export const appStatusSchema = z.object({
   id: z.string(),
   running: z.boolean(),
@@ -78,6 +141,18 @@ export const appStatusSchema = z.object({
   startTimeoutSeconds: z.number().optional(),
   stopTimeoutSeconds: z.number().optional(),
   dependsOn: z.array(z.string()).optional(),
+  autostart: z.boolean().optional(),
+  autostartOrder: z.number().optional(),
+  autostartDelaySeconds: z.number().optional(),
+  restart: restartPolicySchema.optional(),
+  restartDelaySeconds: z.number().optional(),
+  maxRestarts: z.number().nullable().optional(),
+  restarts: z.number().optional(),
+  restartPending: z.boolean().optional(),
+  nextRestartInMs: z.number().nullable().optional(),
+  restartExhausted: z.boolean().optional(),
+  lastExitCode: z.number().nullable().optional(),
+  lastError: z.string().nullable().optional(),
   image: z.string().nullable().optional(),
   composeFiles: z.array(z.string()).nullable().optional(),
   url: z.string().nullable().optional(),

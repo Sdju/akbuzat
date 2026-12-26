@@ -1,6 +1,7 @@
 //! Declarative Akbuzat CLI composition and top-level dispatch.
 
 mod apps;
+mod autostart;
 mod clients;
 mod context;
 mod daemon;
@@ -14,6 +15,7 @@ mod tray;
 use crate::{
     cli::{
         apps::AppsCommand,
+        autostart::AutostartCommand,
         clients::ClientsCommand,
         context::ExecContext,
         daemon::DaemonCommand,
@@ -93,6 +95,10 @@ pub enum Command {
         /// Runtime directory for daemon state, sockets, and certificates.
         #[arg(value_name = "DIRECTORY")]
         directory: PathBuf,
+
+        /// Skip running built-in autostart apps/containers on initialization.
+        #[arg(long)]
+        no_autostart: bool,
     },
 
     /// Start, stop, restart, inspect, and view logs of the background Akbuzat daemon.
@@ -171,6 +177,12 @@ pub enum RpcCommand {
         command: AppsCommand,
     },
 
+    /// Manage built-in autostart boot order and crash supervision policies.
+    Autostart {
+        #[command(subcommand)]
+        command: AutostartCommand,
+    },
+
     /// Manage application lifecycle holds (leases).
     Lifecycle {
         #[command(subcommand)]
@@ -207,7 +219,16 @@ pub async fn execute(cli: Cli) -> Result<()> {
     };
 
     match cli.command {
-        Command::Serve { directory } => akbuzat_daemon::serve(&directory).await,
+        Command::Serve {
+            directory,
+            no_autostart,
+        } => {
+            akbuzat_daemon::serve_with_options(
+                &directory,
+                akbuzat_daemon::ServeOptions { no_autostart },
+            )
+            .await
+        }
         Command::Daemon { command } => daemon::run(command, config.runtime, cli.json).await,
         Command::Trust { directory } => {
             let dir = resolve_runtime_dir(directory, config.runtime)?;
@@ -245,6 +266,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Api { command } => meta::run_api(command, ctx).await,
         RpcCommand::Self_ { command } => meta::run_self(command, ctx).await,
         RpcCommand::Apps { command } => apps::run(command, ctx).await,
+        RpcCommand::Autostart { command } => autostart::run(command, ctx).await,
         RpcCommand::Lifecycle { command } => lifecycle::run(command, ctx).await,
         RpcCommand::Services { command } => services::run(command, ctx).await,
         RpcCommand::Events { command } => events::run(command, ctx).await,

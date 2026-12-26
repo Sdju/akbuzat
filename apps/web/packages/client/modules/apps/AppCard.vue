@@ -30,6 +30,7 @@ const emit = defineEmits<{
   start: [id: string];
   stop: [id: string];
   remove: [id: string];
+  "toggle-autostart": [payload: { id: string; enabled: boolean }];
   hold: [payload: { appId: string; reason: string; ttl: number }];
   renew: [payload: { appId: string; leaseId: string }];
   release: [payload: { appId: string; leaseId: string }];
@@ -107,6 +108,12 @@ function confirmRemove() {
           </UiBadge>
           <UiBadge tone="neutral">{{ runtimeLabel }}</UiBadge>
           <UiBadge v-if="app.transport === 'none'" tone="neutral">фоновый</UiBadge>
+          <UiBadge v-if="app.autostart" tone="accent">автозагрузка</UiBadge>
+          <UiBadge v-if="app.restart && app.restart !== 'no'" tone="neutral">
+            restart: {{ app.restart }}
+          </UiBadge>
+          <UiBadge v-if="app.restartPending" tone="info">перезапуск…</UiBadge>
+          <UiBadge v-if="app.restartExhausted" tone="danger">лимит рестартов</UiBadge>
         </UiInline>
         <div v-if="primaryUrl" class="app-url-row">
           <a
@@ -135,9 +142,24 @@ function confirmRemove() {
             depends_on: {{ dep }}
           </UiBadge>
         </div>
+        <UiHint v-if="app.lastError && !app.running">
+          Последняя ошибка: {{ app.lastError }}
+          <span v-if="app.restarts"> · рестартов: {{ app.restarts }}</span>
+        </UiHint>
       </div>
 
       <UiInline :gap="2" wrap>
+        <UiButton
+          size="sm"
+          appearance="quiet"
+          :active="Boolean(app.autostart)"
+          :busy="busyId === `autostart:${app.id}`"
+          :title="app.autostart ? 'Убрать из автозагрузки' : 'Добавить в автозагрузку Akbuzat'"
+          @click="emit('toggle-autostart', { id: app.id, enabled: !app.autostart })"
+        >
+          <AppIcon :name="app.autostart ? 'check' : 'clock'" />
+          <span>{{ app.autostart ? "Автозагрузка" : "В автозагрузку" }}</span>
+        </UiButton>
         <UiButton
           v-if="primaryUrl"
           size="sm"

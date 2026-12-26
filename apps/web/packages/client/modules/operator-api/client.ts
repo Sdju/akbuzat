@@ -4,12 +4,15 @@ import {
   type ApiSchemaResponse,
   type AppLogsResponse,
   type AppStatus,
+  type AutostartRunResult,
+  type AutostartStatus,
   type ConfigReloadResult,
   type JsonRpcResponse,
   type LeaseInfo,
   type OperatorSession,
   type PairedClientSummary,
   type PeerInvitation,
+  type RestartPolicy,
 } from "@akbuzat/core/modules/protocol/index.ts";
 
 let nextRpcId = 1;
@@ -106,6 +109,27 @@ export async function removeApp(
 
 export async function reloadConfig(): Promise<ConfigReloadResult> {
   return await callOperatorRpc<ConfigReloadResult>("config.reload", {});
+}
+
+export async function fetchAutostartStatus(): Promise<AutostartStatus> {
+  return await callOperatorRpc<AutostartStatus>("autostart.status", {});
+}
+
+export async function runAutostart(force = true): Promise<AutostartRunResult> {
+  return await callOperatorRpc<AutostartRunResult>("autostart.run", { force });
+}
+
+export async function setAppAutostart(params: {
+  id: string;
+  enabled?: boolean;
+  order?: number;
+  delaySeconds?: number;
+  restart?: RestartPolicy;
+  restartDelaySeconds?: number;
+  maxRestarts?: number | null;
+  persist?: boolean;
+}): Promise<{ id: string; autostart: boolean; restart: RestartPolicy; persisted: boolean }> {
+  return await callOperatorRpc("autostart.set", params);
 }
 
 export async function holdAppLease(

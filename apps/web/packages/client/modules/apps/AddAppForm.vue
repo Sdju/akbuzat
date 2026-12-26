@@ -33,6 +33,10 @@ const formEnv = ref("");
 const formDependsOn = ref("");
 const formApiAccess = ref(false);
 const formLifetime = ref<"manual" | "tabs">("manual");
+const formAutostart = ref(false);
+const formAutostartOrder = ref("0");
+const formAutostartDelay = ref("0");
+const formRestart = ref<"no" | "on-failure" | "always">("no");
 
 function onSubmit() {
   const id = formId.value.trim();
@@ -58,6 +62,14 @@ function onSubmit() {
     ready_path: formReadyPath.value.trim() || "/healthz",
     start_timeout_seconds: Math.max(1, Number(formStartTimeout.value) || 20),
     stop_timeout_seconds: Math.max(1, Number(formStopTimeout.value) || 5),
+    ...(formAutostart.value ? { autostart: true } : {}),
+    ...(Number(formAutostartOrder.value)
+      ? { autostart_order: Math.trunc(Number(formAutostartOrder.value)) }
+      : {}),
+    ...(Number(formAutostartDelay.value) > 0
+      ? { autostart_delay_seconds: Math.trunc(Number(formAutostartDelay.value)) }
+      : {}),
+    ...(formRestart.value !== "no" ? { restart: formRestart.value } : {}),
     ...(Object.keys(env).length ? { env } : {}),
     ...(dependsOn.length ? { depends_on: dependsOn } : {}),
   };
@@ -183,6 +195,28 @@ function onSubmit() {
             rows="2"
             placeholder="NODE_ENV=production"
           />
+        </UiField>
+      </div>
+
+      <div class="form-grid">
+        <UiField label="Автозагрузка Akbuzat">
+          <label class="checkbox-row">
+            <input v-model="formAutostart" type="checkbox" />
+            <span>Поднимать при старте демона</span>
+          </label>
+        </UiField>
+        <UiField label="Перезапуск при падении">
+          <select v-model="formRestart" class="native-select">
+            <option value="no">no (не перезапускать)</option>
+            <option value="on-failure">on-failure (при ошибке)</option>
+            <option value="always">always (всегда)</option>
+          </select>
+        </UiField>
+        <UiField v-slot="{ control }" label="Порядок / задержка старта (с)">
+          <UiInline :gap="2">
+            <UiControl v-bind="control" v-model="formAutostartOrder" type="number" mono />
+            <UiControl v-model="formAutostartDelay" type="number" min="0" mono />
+          </UiInline>
         </UiField>
       </div>
 

@@ -4,15 +4,19 @@ import {
   AkbuzatRpcError,
   describeRpcError,
   type AppStatus,
+  type AutostartStatus,
 } from "@akbuzat/core/modules/protocol/index.ts";
 import {
   addApp,
+  fetchAutostartStatus,
   holdAppLease,
   listAppsWithStatus,
   releaseAppLease,
   reloadConfig,
   removeApp,
   renewAppLease,
+  runAutostart,
+  setAppAutostart,
   startApp,
   stopApp,
 } from "../operator-api/index.ts";
@@ -29,9 +33,11 @@ import AddAppForm from "./AddAppForm.vue";
 import AppCard from "./AppCard.vue";
 
 const apps = ref<AppStatus[]>([]);
+const autostartStatus = ref<AutostartStatus | null>(null);
 const loading = ref(true);
 const refreshing = ref(false);
 const reloading = ref(false);
+const runningBoot = ref(false);
 const adding = ref(false);
 const showAddForm = ref(false);
 const busyId = ref<string | null>(null);
@@ -42,6 +48,11 @@ let pollTimer: ReturnType<typeof setInterval> | undefined;
 const commands = useCommands();
 
 const runningCount = computed(() => apps.value.filter((a) => a.running).length);
+const autostartCount = computed(() => apps.value.filter((a) => a.autostart).length);
+const autostartFailed = computed(
+  () =>
+    autostartStatus.value?.apps.filter((a) => a.phase === "failed" || a.phase === "skipped") ?? [],
+);
 const totalLeases = computed(() =>
   apps.value.reduce((sum, app) => sum + (app.leases?.length ?? 0), 0),
 );
@@ -54,13 +65,52 @@ function formatErr(err: unknown): string {
 async function refresh(silent = false) {
   if (!silent) refreshing.value = true;
   try {
-    apps.value = await listAppsWithStatus();
+    const [list, boot] = await Promise.all([
+      listAppsWithStatus(),
+      fetchAutostartStatus().catch(() => null),
+    ]);
+    apps.value = list;
+    autostartStatus.value = boot;
     error.value = "";
   } catch (err) {
     error.value = formatErr(err);
   } finally {
     loading.value = false;
     refreshing.value = false;
+  }
+}
+
+async function handleRunAutostart() {
+  runningBoot.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    const res = await runAutostart(true);
+    notice.value = res.started
+      ? `Автозагрузка запущена для: ${res.queued.join(", ")}.`
+      : `Автозагрузка не требуется (${res.reason ?? "нет приложений"}).`;
+    await refresh(true);
+  } catch (err) {
+    error.value = formatErr(err);
+  } finally {
+    runningBoot.value = false;
+  }
+}
+
+async function handleToggleAutostart(payload: { id: string; enabled: boolean }) {
+  busyId.value = `autostart:${payload.id}`;
+  error.value = "";
+  notice.value = "";
+  try {
+    await setAppAutostart({ id: payload.id, enabled: payload.enabled, persist: true });
+    notice.value = payload.enabled
+      ? `«${payload.id}» добавлено в автозагрузку Akbuzat.`
+      : `«${payload.id}» убрано из автозагрузки Akbuzat.`;
+    await refresh(true);
+  } catch (err) {
+    error.value = formatErr(err);
+  } finally {
+    busyId.value = null;
   }
 }
 
@@ -206,6 +256,15 @@ onBeforeUnmount(() => {
           <AppIcon :name="showAddForm ? 'x' : 'plus'" />
           <span>{{ showAddForm ? "Закрыть" : "Добавить" }}</span>
         </UiButton>
+        <UiButton
+          v-if="autostartCount > 0"
+          size="sm"
+          :busy="runningBoot || Boolean(autostartStatus?.running)"
+          @click="handleRunAutostart"
+        >
+          <AppIcon name="play" />
+          <span>{{ autostartStatus?.running ? "Автозагрузка…" : "Поднять автозагрузку" }}</span>
+        </UiButton>
         <UiButton size="sm" :busy="reloading" @click="handleReload">
           <AppIcon name="refresh-cw" />
           <span>Перезагрузить конфиг</span>
@@ -236,11 +295,23 @@ onBeforeUnmount(() => {
         </span>
       </div>
       <div class="stat-tile">
+        <span class="stat-label">Автозагрузка</span>
+        <span class="stat-value" :class="{ accent: autostartCount > 0 }">
+          {{ autostartCount }}
+          <span v-if="autostartStatus?.running" class="stat-sub">· запуск…</span>
+          <span v-else-if="autostartStatus?.disabledByEnv" class="stat-sub">· выкл. (env)</span>
+        </span>
+      </div>
+      <div class="stat-tile">
         <span class="stat-label">Активных удержаний</span>
         <span class="stat-value" :class="{ accent: totalLeases > 0 }">{{ totalLeases }}</span>
       </div>
     </div>
 
+    <UiMessage v-if="autostartFailed.length" tone="warning">
+      Автозагрузка не смогла поднять:
+      {{ autostartFailed.map((a) => `${a.id} (${a.phase})`).join(", ") }}.
+    </UiMessage>
     <UiMessage v-if="notice" tone="info">{{ notice }}</UiMessage>
     <UiMessage v-if="error" tone="danger">{{ error }}</UiMessage>
     <UiSpinner v-if="loading" label="Загрузка приложений…" />
@@ -261,6 +332,7 @@ onBeforeUnmount(() => {
         @start="handleStart"
         @stop="handleStop"
         @remove="handleRemove"
+        @toggle-autostart="handleToggleAutostart"
         @hold="handleHold"
         @renew="handleRenew"
         @release="handleRelease"
@@ -277,8 +349,13 @@ onBeforeUnmount(() => {
 }
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--sp-3);
+}
+.stat-sub {
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  color: var(--muted);
 }
 .stat-tile {
   display: grid;

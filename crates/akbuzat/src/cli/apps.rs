@@ -107,6 +107,34 @@ pub struct AddAppArgs {
     #[arg(long, value_name = "DOMAIN")]
     pub domain: Option<String>,
 
+    /// Automatically start this app/container when Akbuzat daemon initializes.
+    #[arg(long)]
+    pub autostart: bool,
+
+    /// Optional autostart priority for independent apps (lower starts earlier).
+    #[arg(long, allow_hyphen_values = true, value_name = "N")]
+    pub autostart_order: Option<i32>,
+
+    /// Optional delay in seconds before starting during daemon boot.
+    #[arg(long, value_name = "SECONDS")]
+    pub autostart_delay: Option<u64>,
+
+    /// Crash supervision restart policy (`no`, `on-failure`, `always`).
+    #[arg(long, value_name = "POLICY")]
+    pub restart: Option<String>,
+
+    /// Base delay in seconds before auto-restarting after a crash.
+    #[arg(long, value_name = "SECONDS")]
+    pub restart_delay: Option<u64>,
+
+    /// Maximum consecutive crash restarts before giving up.
+    #[arg(long, value_name = "COUNT")]
+    pub max_restarts: Option<u32>,
+
+    /// Immediately start the app/container right after registering it.
+    #[arg(long)]
+    pub start: bool,
+
     /// Do not persist the change back to `akbuzat.toml`.
     #[arg(long)]
     pub no_persist: bool,
@@ -234,6 +262,13 @@ pub(crate) async fn run(command: AppsCommand, ctx: ExecContext<'_>) -> Result<()
                 start_timeout,
                 stop_timeout,
                 domain,
+                autostart,
+                autostart_order,
+                autostart_delay,
+                restart,
+                restart_delay,
+                max_restarts,
+                start,
                 no_persist,
                 command,
             } = *args;
@@ -243,6 +278,24 @@ pub(crate) async fn run(command: AppsCommand, ctx: ExecContext<'_>) -> Result<()
             cfg.insert("cwd".into(), json!(cwd));
             cfg.insert("lifetime".into(), json!(lifetime));
             cfg.insert("grace_seconds".into(), json!(grace_seconds));
+            if autostart {
+                cfg.insert("autostart".into(), json!(true));
+            }
+            if let Some(o) = autostart_order {
+                cfg.insert("autostart_order".into(), json!(o));
+            }
+            if let Some(d) = autostart_delay {
+                cfg.insert("autostart_delay_seconds".into(), json!(d));
+            }
+            if let Some(r) = restart {
+                cfg.insert("restart".into(), json!(r));
+            }
+            if let Some(rd) = restart_delay {
+                cfg.insert("restart_delay_seconds".into(), json!(rd));
+            }
+            if let Some(m) = max_restarts {
+                cfg.insert("max_restarts".into(), json!(m));
+            }
             if let Some(t) = transport {
                 cfg.insert("transport".into(), json!(t));
             }
@@ -334,7 +387,11 @@ pub(crate) async fn run(command: AppsCommand, ctx: ExecContext<'_>) -> Result<()
                     "persist": !no_persist,
                 }),
             )
-            .await
+            .await?;
+            if start {
+                ctx.call("apps.start", json!({ "id": id })).await?;
+            }
+            Ok(())
         }
         AppsCommand::Remove { id, no_persist } => {
             ctx.call(
@@ -380,6 +437,10 @@ mod tests {
             "./grafana:/var/lib/grafana",
             "--depends-on",
             "postgres",
+            "--autostart",
+            "--restart",
+            "on-failure",
+            "--start",
             "--api-access",
         ])
         .unwrap();
@@ -391,6 +452,9 @@ mod tests {
                 && args.engine == "docker"
                 && args.image.as_deref() == Some("grafana/grafana:latest")
                 && args.port == Some(3000)
+                && args.autostart
+                && args.restart.as_deref() == Some("on-failure")
+                && args.start
                 && args.api_access
         ));
 

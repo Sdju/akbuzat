@@ -46,6 +46,12 @@ pub const METHODS: &[(&str, &str)] = &[
     ("apps.logs", "id tail?"),
     ("apps.add", "config persist?"),
     ("apps.remove", "id persist?"),
+    ("autostart.status", ""),
+    ("autostart.run", "force?"),
+    (
+        "autostart.set",
+        "id enabled? order? delaySeconds? restart? restartDelaySeconds? maxRestarts? persist?",
+    ),
     ("config.reload", ""),
     ("lifecycle.list", "app?"),
     ("lifecycle.hold", "reason ttl? app?"),

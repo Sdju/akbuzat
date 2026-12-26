@@ -12,11 +12,15 @@ use crate::{
     api::RuntimeControl,
     config::Config,
     runtime::{
-        auth, bridge,
+        auth,
+        autostart::AutostartManager,
+        bridge,
         caddy::Caddyfile,
         container,
         endpoint::Endpoint,
-        process::{has_running_dependent, new_registry, Instance},
+        process::{
+            has_running_dependent, new_registry, shutdown_order, supervise_restart, Instance,
+        },
     },
 };
 use akbuzat_core::Result;
@@ -50,7 +54,16 @@ fn reserve_ephemeral_loopback_addr() -> Result<std::net::SocketAddr> {
     Ok(addr)
 }
 
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ServeOptions {
+    pub no_autostart: bool,
+}
+
 pub async fn serve(dir: &Path) -> Result<()> {
+    serve_with_options(dir, ServeOptions::default()).await
+}
+
+pub async fn serve_with_options(dir: &Path, options: ServeOptions) -> Result<()> {
     let dir = dir.canonicalize()?;
     let _lock = platform::lock(&dir)?;
     let _ = fs::write(
@@ -120,6 +133,8 @@ pub async fn serve(dir: &Path) -> Result<()> {
 
     let (tray_backend, tray_rx) = tray::create_backend(&dir, config.tray.enabled);
     let tray = tray::TrayManager::new(&tray_specs, tray_backend);
+    let autostart_disabled = options.no_autostart || AutostartManager::is_disabled_by_env();
+    let autostart = AutostartManager::new(config.autostart.clone(), autostart_disabled);
 
     let shared_domains = Arc::new(RwLock::new(domains.clone()));
     let control = Arc::new(RuntimeControl {
@@ -143,13 +158,14 @@ pub async fn serve(dir: &Path) -> Result<()> {
         sessions,
         config.services,
         tray.clone(),
+        autostart.clone(),
         domains.allowed_ui_hosts(),
         Some(control),
         &dir,
         &url,
     )?;
 
-    // Attach tray manager and live event bus (for log streaming) to all initial instances.
+    // Attach tray manager and live event bus (for log streaming & lifecycle events) to all initial instances.
     {
         let entries: Vec<_> = reg.read().unwrap().values().cloned().collect();
         for entry in entries {
@@ -159,6 +175,7 @@ pub async fn serve(dir: &Path) -> Result<()> {
         }
     }
 
+    let events_bus = bundle.events.clone();
     tokio::spawn(tray::dispatch_events(
         tray.clone(),
         reg.clone(),
@@ -182,6 +199,18 @@ pub async fn serve(dir: &Path) -> Result<()> {
     let shutdown = platform::shutdown();
     tokio::pin!(auth, updates, shutdown);
 
+    // Kick off built-in autostart DAG asynchronously right after RPC, Caddy, and Tray are live.
+    let boot = autostart
+        .trigger(reg.clone(), Some(events_bus.clone()), false)
+        .await;
+    if boot.started {
+        eprintln!("autostart queued: {}", boot.queued.join(", "));
+    } else if let Some(reason) = boot.reason {
+        if config.apps.iter().any(|a| a.autostart) {
+            eprintln!("autostart skipped: {reason}");
+        }
+    }
+
     let mut tick = tokio::time::interval(Duration::from_millis(250));
     let outcome: Result<()> = loop {
         tokio::select! {
@@ -204,6 +233,12 @@ pub async fn serve(dir: &Path) -> Result<()> {
                                     app.stop().await;
                                 }
                             });
+                        } else if app.restart_due() {
+                            drop(app);
+                            let reg_clone = reg.clone();
+                            tokio::spawn(async move {
+                                supervise_restart(&reg_clone, &id).await;
+                            });
                         }
                     }
                 }
@@ -211,11 +246,12 @@ pub async fn serve(dir: &Path) -> Result<()> {
         }
     };
 
+    autostart.cancel().await;
     tray.shutdown();
     let _ = proxy.kill().await;
     let mut had_containers = false;
-    let entries: Vec<_> = reg.read().unwrap().values().cloned().collect();
-    for entry in entries {
+    let entries = shutdown_order(&reg).await;
+    for (_id, entry) in entries {
         let mut guard = entry.lock().await;
         if matches!(
             guard.app.runtime,

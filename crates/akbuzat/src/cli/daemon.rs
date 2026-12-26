@@ -13,6 +13,10 @@ pub enum DaemonCommand {
         /// Runtime directory (falls back to `--runtime` / `AKBUZAT_RUNTIME`).
         #[arg(value_name = "DIRECTORY")]
         directory: Option<PathBuf>,
+
+        /// Skip running built-in autostart apps/containers on initialization.
+        #[arg(long)]
+        no_autostart: bool,
     },
 
     /// Stop a running Akbuzat daemon cleanly.
@@ -27,6 +31,10 @@ pub enum DaemonCommand {
         /// Runtime directory (falls back to `--runtime` / `AKBUZAT_RUNTIME`).
         #[arg(value_name = "DIRECTORY")]
         directory: Option<PathBuf>,
+
+        /// Skip running built-in autostart apps/containers on initialization.
+        #[arg(long)]
+        no_autostart: bool,
     },
 
     /// Show whether the Akbuzat daemon is running in a runtime directory.
@@ -58,9 +66,12 @@ pub(crate) async fn run(
     json_output: bool,
 ) -> Result<()> {
     match command {
-        DaemonCommand::Start { directory } => {
+        DaemonCommand::Start {
+            directory,
+            no_autostart,
+        } => {
             let dir = resolve_runtime_dir(directory, global_runtime)?;
-            let st = control::start(&dir).await?;
+            let st = control::start_with_options(&dir, no_autostart).await?;
             print_status(&st, json_output)
         }
         DaemonCommand::Stop { directory } => {
@@ -68,9 +79,12 @@ pub(crate) async fn run(
             let st = control::stop(&dir).await?;
             print_status(&st, json_output)
         }
-        DaemonCommand::Restart { directory } => {
+        DaemonCommand::Restart {
+            directory,
+            no_autostart,
+        } => {
             let dir = resolve_runtime_dir(directory, global_runtime)?;
-            let st = control::restart(&dir).await?;
+            let st = control::restart_with_options(&dir, no_autostart).await?;
             print_status(&st, json_output)
         }
         DaemonCommand::Status { directory } => {
@@ -125,7 +139,20 @@ mod tests {
             cli.command,
             Command::Daemon {
                 command: DaemonCommand::Start {
-                    directory: Some(ref dir)
+                    directory: Some(ref dir),
+                    no_autostart: false,
+                }
+            } if dir == &PathBuf::from("/tmp/ak")
+        ));
+
+        let cli = Cli::try_parse_from(["akbuzat", "daemon", "start", "--no-autostart", "/tmp/ak"])
+            .unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Daemon {
+                command: DaemonCommand::Start {
+                    directory: Some(ref dir),
+                    no_autostart: true,
                 }
             } if dir == &PathBuf::from("/tmp/ak")
         ));
@@ -157,7 +184,10 @@ mod tests {
         assert!(matches!(
             cli.command,
             Command::Daemon {
-                command: DaemonCommand::Restart { directory: None }
+                command: DaemonCommand::Restart {
+                    directory: None,
+                    no_autostart: false,
+                }
             }
         ));
     }

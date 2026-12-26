@@ -61,6 +61,20 @@ impl<'a> ExecContext<'a> {
         self.call_with_output(method, params, self.output()).await
     }
 
+    pub(crate) async fn call_value(self, method: &str, params: Value) -> Result<Value> {
+        match self.target {
+            Target::Local(config) => {
+                let client = OperatorClient::load(config)?;
+                client.call(method, params).await
+            }
+            Target::Remote(config) => {
+                let dir = resolve_runtime_dir(config)?;
+                let envelope = request_envelope(method, params);
+                remote_client::request(&dir, envelope).await
+            }
+        }
+    }
+
     pub(crate) async fn call_with_output(
         self,
         method: &str,

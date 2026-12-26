@@ -223,6 +223,74 @@ const sub = await api.tray.onAction((ev) => {
 })
 ```
 
+## Автозагрузка и супервизия
+
+Akbuzat имеет встроенную систему автозагрузки и контроля процессов/контейнеров при
+инициализации демона — без настройки systemd/launchd/Windows Services.
+
+### Настройка в `akbuzat.toml`
+
+```toml
+[autostart]
+enabled = true          # можно отключить глобально или через AKBUZAT_NO_AUTOSTART=1 / --no-autostart
+max_concurrency = 4     # максимум параллельных стартов независимых сервисов
+retries = 2             # повторные попытки при ошибке на этапе инициализации
+retry_delay_seconds = 2 # базовая пауза между повторными попытками
+
+[[apps]]
+id = "postgres"
+runtime = "docker"
+lifetime = "manual"
+autostart = true
+autostart_order = -10
+restart = "on-failure"       # "no" | "on-failure" | "always"
+restart_delay_seconds = 2    # экспоненциальный backoff до 60 с
+max_restarts = 5             # опционально: лимит подряд идущих рестартов
+
+[apps.container]
+image = "postgres:16-alpine"
+volumes = ["./pgdata:/var/lib/postgresql/data"]
+
+[[apps]]
+id = "grafana"
+runtime = "docker"
+depends_on = ["postgres"]    # поднимется автоматически после готовности postgres
+autostart = true
+autostart_delay_seconds = 1
+restart = "on-failure"
+
+[apps.container]
+image = "grafana/grafana:latest"
+port = 3000
+```
+
+- Независимые сервисы из автозагрузки стартуют параллельно (в пределах `max_concurrency`),
+  а зависимости `depends_on` гарантированно поднимаются раньше зависимых приложений
+  (даже если у самой зависимости `autostart = false`).
+- При остановке демона приложения останавливаются в обратном топологическом порядке
+  (сначала зависимые, затем зависимости).
+- Если процесс или контейнер с `restart = "on-failure"` или `"always"` неожиданно
+  завершился (не по команде `apps.stop` и не по таймеру `tabs`), супервизор автоматически
+  перезапускает его с экспоненциальной задержкой и сбрасывает счётчик сбоев после 30 секунд
+  стабильной работы.
+
+### Управление через CLI и RPC
+
+```sh
+akbuzat autostart status
+akbuzat autostart enable postgres --restart on-failure --max-restarts 5
+akbuzat autostart disable postgres
+akbuzat autostart policy grafana --restart always --restart-delay 3
+akbuzat autostart run
+akbuzat autostart wait --timeout 60
+akbuzat apps add redis --engine docker --image redis:7-alpine --autostart --restart on-failure --start
+akbuzat daemon start --no-autostart ~/.local/share/akbuzat
+```
+
+Методы JSON-RPC: `autostart.status`, `autostart.run`, `autostart.set`.
+События жизненного цикла публикуются в темы `autostart.status`, `autostart.completed`
+и `apps.lifecycle`.
+
 ## Проверки
 
 После сборки запустите на Linux `tests/api/run` (Node.js 22.6+, curl,

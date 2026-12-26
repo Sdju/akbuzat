@@ -2,7 +2,7 @@
 //! health checking, and grace-period shutdown.
 
 use crate::{
-    config::{AppConfig, AppRuntime, Lifetime, ReadyCheck},
+    config::{AppConfig, AppRuntime, Lifetime, ReadyCheck, RestartPolicy},
     platform,
     runtime::{
         container,
@@ -13,10 +13,10 @@ use crate::{
     tray::TrayManager,
 };
 use akbuzat_core::{crypto::token, domain::AppDomains, Result};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    process::Stdio,
+    process::{ExitStatus, Stdio},
     sync::{Arc, RwLock},
     time::Duration,
 };
@@ -31,6 +31,19 @@ pub type Registry = Arc<RwLock<HashMap<String, Arc<Mutex<Instance>>>>>;
 
 pub fn new_registry(map: HashMap<String, Arc<Mutex<Instance>>>) -> Registry {
     Arc::new(RwLock::new(map))
+}
+
+const STABLE_UPTIME_SECS: u64 = 30;
+const MAX_RESTART_BACKOFF_SECS: u64 = 60;
+
+#[derive(Debug, Clone)]
+pub struct SupervisionSnapshot {
+    pub restarts: u32,
+    pub restart_pending: bool,
+    pub next_restart_in_ms: Option<u64>,
+    pub restart_exhausted: bool,
+    pub last_exit_code: Option<i32>,
+    pub last_error: Option<String>,
 }
 
 pub struct Instance {
@@ -54,6 +67,14 @@ pub struct Instance {
     present: bool,
     pub deadline: Option<Instant>,
     retry: Instant,
+    desired_running: bool,
+    started_at: Option<Instant>,
+    restarts: u32,
+    consecutive_restarts: u32,
+    next_restart_at: Option<Instant>,
+    last_exit_code: Option<i32>,
+    last_error: Option<String>,
+    restart_exhausted: bool,
 }
 
 impl Instance {
@@ -82,6 +103,164 @@ impl Instance {
             present: false,
             deadline: None,
             retry: Instant::now(),
+            desired_running: false,
+            started_at: None,
+            restarts: 0,
+            consecutive_restarts: 0,
+            next_restart_at: None,
+            last_exit_code: None,
+            last_error: None,
+            restart_exhausted: false,
+        }
+    }
+
+    pub fn supervision(&self) -> SupervisionSnapshot {
+        let now = Instant::now();
+        let next_restart_in_ms = self.next_restart_at.map(|at| {
+            at.checked_duration_since(now)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0)
+        });
+        SupervisionSnapshot {
+            restarts: self.restarts,
+            restart_pending: self.next_restart_at.is_some(),
+            next_restart_in_ms,
+            restart_exhausted: self.restart_exhausted,
+            last_exit_code: self.last_exit_code,
+            last_error: self.last_error.clone(),
+        }
+    }
+
+    pub fn reset_restart_state(&mut self) {
+        self.consecutive_restarts = 0;
+        self.restart_exhausted = false;
+        self.next_restart_at = None;
+        self.last_error = None;
+        self.retry = Instant::now();
+    }
+
+    pub fn clear_cooldown(&mut self) {
+        self.retry = Instant::now();
+    }
+
+    fn emit_lifecycle_event(&self, state: &str) {
+        let Some(tx) = &self.events else { return };
+        let snap = self.supervision();
+        let _ = tx.send(json!({
+            "topic": "apps.lifecycle",
+            "source": self.app.id,
+            "data": {
+                "app": self.app.id,
+                "state": state,
+                "restarts": snap.restarts,
+                "restartPending": snap.restart_pending,
+                "nextRestartInMs": snap.next_restart_in_ms,
+                "restartExhausted": snap.restart_exhausted,
+                "exitCode": snap.last_exit_code,
+                "error": snap.last_error,
+            },
+        }));
+    }
+
+    fn restart_backoff_secs(&self) -> u64 {
+        let shift = self.consecutive_restarts.min(5);
+        self.app
+            .restart_delay_seconds
+            .saturating_mul(1u64 << shift)
+            .min(MAX_RESTART_BACKOFF_SECS)
+    }
+
+    fn handle_child_exit(&mut self, status: ExitStatus) {
+        let stable = self
+            .started_at
+            .is_some_and(|t| t.elapsed() >= Duration::from_secs(STABLE_UPTIME_SECS));
+        if stable {
+            self.consecutive_restarts = 0;
+        }
+        self.last_exit_code = status.code();
+        self.clear_runtime_state();
+
+        let should_restart = self.desired_running
+            && match self.app.restart {
+                RestartPolicy::No => false,
+                RestartPolicy::OnFailure => !status.success(),
+                RestartPolicy::Always => true,
+            };
+
+        if should_restart {
+            self.last_error = Some(format!("exited with {status}"));
+            if self
+                .app
+                .max_restarts
+                .is_some_and(|max| self.consecutive_restarts >= max)
+            {
+                self.restart_exhausted = true;
+                self.desired_running = false;
+                self.next_restart_at = None;
+                eprintln!(
+                    "{} exceeded max_restarts ({}); staying stopped",
+                    self.app.id,
+                    self.app.max_restarts.unwrap_or_default()
+                );
+                self.emit_lifecycle_event("crashed");
+            } else {
+                let delay = self.restart_backoff_secs();
+                self.next_restart_at = Some(Instant::now() + Duration::from_secs(delay));
+                eprintln!(
+                    "{} exited ({status}); scheduling restart in {delay}s",
+                    self.app.id
+                );
+                self.emit_lifecycle_event("restarting");
+            }
+        } else {
+            self.desired_running = false;
+            self.next_restart_at = None;
+            if !status.success() {
+                self.last_error = Some(format!("exited with {status}"));
+            }
+            self.emit_lifecycle_event("stopped");
+        }
+    }
+
+    /// Checks whether a supervised process/container has crashed and its backoff window elapsed.
+    pub fn restart_due(&mut self) -> bool {
+        if self.running() {
+            return false;
+        }
+        if self.desired_running && self.next_restart_at.is_some_and(|t| t <= Instant::now()) {
+            self.next_restart_at = None;
+            self.retry = Instant::now();
+            return true;
+        }
+        false
+    }
+
+    pub fn record_restart_attempt(&mut self) {
+        self.restarts = self.restarts.saturating_add(1);
+        self.consecutive_restarts = self.consecutive_restarts.saturating_add(1);
+    }
+
+    pub fn record_restart_failure(&mut self, err: &str) {
+        self.last_error = Some(err.to_owned());
+        if self.app.restart.is_no() {
+            self.desired_running = false;
+            self.next_restart_at = None;
+            return;
+        }
+        if self
+            .app
+            .max_restarts
+            .is_some_and(|max| self.consecutive_restarts >= max)
+        {
+            self.restart_exhausted = true;
+            self.desired_running = false;
+            self.next_restart_at = None;
+            self.emit_lifecycle_event("crashed");
+        } else {
+            self.desired_running = true;
+            let delay = self.restart_backoff_secs();
+            self.next_restart_at = Some(Instant::now() + Duration::from_secs(delay));
+            self.emit_lifecycle_event("restarting");
         }
     }
 
@@ -110,17 +289,18 @@ impl Instance {
 
     pub fn running(&mut self) -> bool {
         if let Some((child, _)) = &mut self.child {
-            if matches!(child.try_wait(), Ok(Some(_))) {
-                self.clear();
+            if let Ok(Some(status)) = child.try_wait() {
+                self.handle_child_exit(status);
             }
         }
         self.child.is_some()
     }
 
-    fn clear(&mut self) {
+    fn clear_runtime_state(&mut self) {
         self.child = None;
         self.active_container = None;
         self.active_compose_project = None;
+        self.started_at = None;
         self.session.lock().unwrap().reset();
         if let Some(tray) = &self.tray {
             tray.clear_session_dynamic(&self.app.id);
@@ -156,13 +336,19 @@ impl Instance {
 
     pub async fn ensure(&mut self, nav: bool) -> Result<bool> {
         if let Some((child, _)) = &mut self.child {
-            if child.try_wait()?.is_none() {
+            if let Some(status) = child.try_wait()? {
+                if nav {
+                    self.last_exit_code = status.code();
+                    self.clear_runtime_state();
+                } else {
+                    self.handle_child_exit(status);
+                }
+            } else {
                 if nav && self.deadline.is_some() {
                     self.defer();
                 }
                 return Ok(true);
             }
-            self.clear();
         }
         if !nav {
             return Ok(false);
@@ -271,9 +457,26 @@ impl Instance {
 
         let start_timeout = Duration::from_secs(self.app.start_timeout_seconds);
         match timeout(start_timeout, self.ready()).await {
-            Ok(Ok(())) => Ok(true),
+            Ok(Ok(())) => {
+                self.desired_running = true;
+                self.started_at = Some(Instant::now());
+                self.next_restart_at = None;
+                self.restart_exhausted = false;
+                self.last_error = None;
+                self.emit_lifecycle_event("running");
+                Ok(true)
+            }
             result => {
+                let err_msg = match &result {
+                    Ok(Err(e)) => e.to_string(),
+                    Err(_) => format!(
+                        "startup timed out after {}s",
+                        self.app.start_timeout_seconds
+                    ),
+                    Ok(Ok(())) => unreachable!(),
+                };
                 self.stop().await;
+                self.last_error = Some(err_msg);
                 self.retry = Instant::now() + Duration::from_secs(2);
                 result??;
                 unreachable!()
@@ -322,6 +525,10 @@ impl Instance {
     }
 
     pub async fn stop(&mut self) {
+        self.desired_running = false;
+        self.next_restart_at = None;
+        self.restart_exhausted = false;
+        self.started_at = None;
         self.session.lock().unwrap().reset();
         if let Some(tray) = &self.tray {
             tray.clear_session_dynamic(&self.app.id);
@@ -410,6 +617,77 @@ pub async fn ensure_with_deps(reg: &Registry, id: &str, nav: bool) -> Result<boo
         }
     }
     Ok(true)
+}
+
+/// Returns all apps ordered so dependents are stopped before their dependencies.
+pub async fn shutdown_order(reg: &Registry) -> Vec<(String, Arc<Mutex<Instance>>)> {
+    let entries: Vec<(String, Arc<Mutex<Instance>>)> = {
+        let map = reg.read().unwrap();
+        map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+    };
+    let mut deps_map: HashMap<String, Vec<String>> = HashMap::new();
+    let mut by_id: HashMap<String, Arc<Mutex<Instance>>> = HashMap::new();
+    for (id, inst) in entries {
+        let deps = inst.lock().await.app.depends_on.clone();
+        deps_map.insert(id.clone(), deps);
+        by_id.insert(id, inst);
+    }
+
+    // Topological order: dependencies first, dependents last.
+    let mut topo = Vec::with_capacity(by_id.len());
+    let mut visited = HashSet::new();
+    let mut ids: Vec<String> = by_id.keys().cloned().collect();
+    ids.sort();
+    for root in ids {
+        if visited.contains(&root) {
+            continue;
+        }
+        let mut stack = vec![(root, false)];
+        while let Some((curr, expanded)) = stack.pop() {
+            if expanded {
+                topo.push(curr);
+                continue;
+            }
+            if !visited.insert(curr.clone()) {
+                continue;
+            }
+            stack.push((curr.clone(), true));
+            if let Some(deps) = deps_map.get(&curr) {
+                for dep in deps.iter().rev() {
+                    if by_id.contains_key(dep) && !visited.contains(dep) {
+                        stack.push((dep.clone(), false));
+                    }
+                }
+            }
+        }
+    }
+    // Reverse so dependents stop first and dependencies stop last.
+    topo.reverse();
+    topo.into_iter()
+        .filter_map(|id| by_id.remove(&id).map(|inst| (id, inst)))
+        .collect()
+}
+
+/// Performs a single supervised restart attempt for an app whose `restart_due()` fired.
+pub async fn supervise_restart(reg: &Registry, id: &str) {
+    let instance = {
+        let map = reg.read().unwrap();
+        map.get(id).cloned()
+    };
+    let Some(instance) = instance else { return };
+    {
+        let mut guard = instance.lock().await;
+        if guard.running() {
+            return;
+        }
+        guard.record_restart_attempt();
+        guard.clear_cooldown();
+    }
+    if let Err(err) = ensure_with_deps(reg, id, true).await {
+        eprintln!("supervised restart of {id} failed: {err}");
+        let mut guard = instance.lock().await;
+        guard.record_restart_failure(&err.to_string());
+    }
 }
 
 /// Returns true if any currently running app lists `id` in its `depends_on`.
@@ -507,6 +785,101 @@ mod tests {
         let lines = instance.logs.tail(10);
         assert!(lines.iter().any(|l| l.line.contains("hello-akbuzat")));
         instance.stop().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn restart_on_failure_and_max_restarts_supervision() -> Result<()> {
+        let app: AppConfig = toml::from_str(
+            r#"
+            id = "flaky"
+            argv = ["node", "-e", "setTimeout(() => process.exit(1), 150)"]
+            cwd = "."
+            lifetime = "manual"
+            grace_seconds = 5
+            transport = "none"
+            ready_check = "none"
+            restart = "on-failure"
+            restart_delay_seconds = 1
+            max_restarts = 1
+            "#,
+        )?;
+        let endpoint = Endpoint::new_for_app(&app, &std::env::temp_dir(), 100)?;
+        let inst = Arc::new(Mutex::new(Instance::new(app, endpoint, None)));
+        let reg = new_registry(HashMap::from([("flaky".to_owned(), inst.clone())]));
+
+        assert!(inst.lock().await.ensure(true).await?);
+        // Wait for the first exit to be noticed.
+        sleep(Duration::from_millis(400)).await;
+        {
+            let mut guard = inst.lock().await;
+            assert!(!guard.running());
+            let snap = guard.supervision();
+            assert_eq!(snap.last_exit_code, Some(1));
+            assert!(snap.restart_pending);
+            assert!(!snap.restart_exhausted);
+        }
+
+        // Wait for 1s backoff and trigger supervised restart.
+        sleep(Duration::from_millis(1100)).await;
+        assert!(inst.lock().await.restart_due());
+        supervise_restart(&reg, "flaky").await;
+        assert_eq!(inst.lock().await.supervision().restarts, 1);
+
+        // Wait for the second exit: max_restarts = 1 should now be exhausted.
+        sleep(Duration::from_millis(400)).await;
+        {
+            let mut guard = inst.lock().await;
+            assert!(!guard.running());
+            let snap = guard.supervision();
+            assert!(!snap.restart_pending);
+            assert!(snap.restart_exhausted);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn restart_on_failure_does_not_restart_clean_exit_but_always_does() -> Result<()> {
+        let app_on_fail: AppConfig = toml::from_str(
+            r#"
+            id = "clean-once"
+            argv = ["node", "-e", "setTimeout(() => process.exit(0), 120)"]
+            cwd = "."
+            lifetime = "manual"
+            transport = "none"
+            ready_check = "none"
+            restart = "on-failure"
+            restart_delay_seconds = 1
+            "#,
+        )?;
+        let ep1 = Endpoint::new_for_app(&app_on_fail, &std::env::temp_dir(), 101)?;
+        let mut inst1 = Instance::new(app_on_fail, ep1, None);
+        assert!(inst1.ensure(true).await?);
+        sleep(Duration::from_millis(350)).await;
+        assert!(!inst1.running());
+        assert_eq!(inst1.supervision().last_exit_code, Some(0));
+        assert!(!inst1.supervision().restart_pending);
+
+        let app_always: AppConfig = toml::from_str(
+            r#"
+            id = "always-up"
+            argv = ["node", "-e", "setTimeout(() => process.exit(0), 120)"]
+            cwd = "."
+            lifetime = "manual"
+            transport = "none"
+            ready_check = "none"
+            restart = "always"
+            restart_delay_seconds = 1
+            "#,
+        )?;
+        let ep2 = Endpoint::new_for_app(&app_always, &std::env::temp_dir(), 102)?;
+        let mut inst2 = Instance::new(app_always, ep2, None);
+        assert!(inst2.ensure(true).await?);
+        sleep(Duration::from_millis(350)).await;
+        assert!(!inst2.running());
+        assert!(inst2.supervision().restart_pending);
+        inst2.stop().await;
+        assert!(!inst2.supervision().restart_pending);
         Ok(())
     }
 }

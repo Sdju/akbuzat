@@ -110,6 +110,23 @@ XDG_CONFIG_HOME="$runtime" chromium --user-data-dir="$runtime/chromium" \
 отсрочки. На Unix после SIGTERM демон ждёт до 5 секунд и при необходимости отправляет
 SIGKILL группе процесса.
 
+### Автозагрузка при старте Akbuzat
+
+Чтобы нужные контейнеры и фоновые сервисы поднимались автоматически при запуске
+`akbuzat serve` / `akbuzat daemon start` (без настройки системных демонов ОС),
+добавьте `autostart = true` и при необходимости `restart = "on-failure"` (или `"always"`)
+в нужные секции `[[apps]]` в `akbuzat.toml` либо включите их через CLI:
+
+```sh
+akbuzat autostart enable <id> --restart on-failure
+akbuzat autostart status
+```
+
+Порядок запуска строится по графу `depends_on` (с дополнительным приоритетом
+`autostart_order` и паузой `autostart_delay_seconds`), а при завершении Akbuzat сервисы
+останавливаются в обратном порядке. Для запуска в безопасном режиме без автозагрузки
+используйте флаг `--no-autostart` или переменную окружения `AKBUZAT_NO_AUTOSTART=1`.
+
 ### Произвольные домены, алиасы и wildcard
 
 Для каждого `[[apps]]` опционально доступны поля:

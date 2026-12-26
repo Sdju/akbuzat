@@ -18,11 +18,12 @@ export const STREAM_ONLY_METHODS = new Set(["events.subscribe", "events.unsubscr
 
 export const METHOD_GROUPS: MethodGroup[] = [
   { id: "apps", title: "Приложения", prefixes: ["apps."] },
+  { id: "autostart", title: "Автозагрузка", prefixes: ["autostart."] },
   { id: "lifecycle", title: "Удержания", prefixes: ["lifecycle."] },
   { id: "services", title: "Сервисы", prefixes: ["services."] },
   { id: "events", title: "События", prefixes: ["events."] },
   { id: "clients", title: "Клиенты и Hub", prefixes: ["clients."] },
-  { id: "system", title: "Система и API", prefixes: ["api.", "self."] },
+  { id: "system", title: "Система и API", prefixes: ["api.", "self.", "config.", "tray."] },
 ];
 
 const METHOD_DESCRIPTIONS: Record<string, string> = {
@@ -38,6 +39,13 @@ const METHOD_DESCRIPTIONS: Record<string, string> = {
   "apps.get": "Статус приложения (запущено/остановлено) и активные удержания.",
   "apps.start": "Запустить процесс приложения и дождаться готовности /healthz.",
   "apps.stop": "Остановить запущенный процесс приложения.",
+  "apps.logs": "Получить последние строки stdout/stderr приложения или контейнера.",
+  "apps.add": "Динамически зарегистрировать новое приложение или контейнер без перезапуска демона.",
+  "apps.remove": "Остановить и удалить приложение из реестра и конфигурации.",
+  "autostart.status": "Состояние встроенной системы автозагрузки и перезапуска сервисов.",
+  "autostart.run": "Запустить все приложения из автозагрузки (с учётом depends_on), которые сейчас остановлены.",
+  "autostart.set": "Включить/выключить автозагрузку и политику перезапуска (restart) для приложения.",
+  "config.reload": "Перечитать akbuzat.toml и обновить маршруты Caddy без перезапуска демона.",
   "lifecycle.list": "Список активных lifecycle-удержаний для приложения.",
   "lifecycle.hold": "Создать удержание, не дающее демону остановить приложение.",
   "lifecycle.renew": "Продлить существующее удержание на его исходный TTL.",

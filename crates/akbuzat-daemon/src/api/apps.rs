@@ -58,7 +58,14 @@ impl Api {
             .ok_or(UNKNOWN_APP)?;
 
         if method == "apps.start" {
-            let already_running = instance.lock().await.running();
+            let already_running = {
+                let mut guard = instance.lock().await;
+                let running = guard.running();
+                if !running {
+                    guard.reset_restart_state();
+                }
+                running
+            };
             if !already_running {
                 ensure_with_deps(&self.reg, id, true)
                     .await
@@ -72,9 +79,11 @@ impl Api {
         if caller.remote() {
             return Ok(json!({"id": id, "running": app.running()}));
         }
+        let is_running = app.running();
+        let sup = app.supervision();
         Ok(json!({
             "id": id,
-            "running": app.running(),
+            "running": is_running,
             "runtime": app.app.runtime.as_str(),
             "transport": app.app.resolved_transport().as_str(),
             "lifetime": app.app.lifetime.as_str(),
@@ -84,6 +93,18 @@ impl Api {
             "startTimeoutSeconds": app.app.start_timeout_seconds,
             "stopTimeoutSeconds": app.app.stop_timeout_seconds,
             "dependsOn": app.app.depends_on,
+            "autostart": app.app.autostart,
+            "autostartOrder": app.app.autostart_order,
+            "autostartDelaySeconds": app.app.autostart_delay_seconds,
+            "restart": app.app.restart.as_str(),
+            "restartDelaySeconds": app.app.restart_delay_seconds,
+            "maxRestarts": app.app.max_restarts,
+            "restarts": sup.restarts,
+            "restartPending": sup.restart_pending,
+            "nextRestartInMs": sup.next_restart_in_ms,
+            "restartExhausted": sup.restart_exhausted,
+            "lastExitCode": sup.last_exit_code,
+            "lastError": sup.last_error,
             "image": app.app.container.as_ref().map(|c| c.image.as_str()),
             "composeFiles": app.app.compose.as_ref().map(|c| &c.files),
             "url": app.domains.as_ref().and_then(|d| d.primary_url("/")),
@@ -299,6 +320,7 @@ impl Api {
             );
         }
 
+        self.autostart.update_config(next_config.autostart.clone());
         *self.services.write().unwrap() = next_config.services.clone();
         *control.domains.write().unwrap() = next_domains.clone();
         *self.allowed_ui_hosts.write().unwrap() = next_domains.allowed_ui_hosts();

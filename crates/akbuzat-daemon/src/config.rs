@@ -24,6 +24,60 @@ pub struct Config {
     pub tray: TrayConfig,
     #[serde(default)]
     pub domains: DomainsConfig,
+    #[serde(default, skip_serializing_if = "AutostartConfig::is_default")]
+    pub autostart: AutostartConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AutostartConfig {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default = "default_autostart_concurrency")]
+    pub max_concurrency: usize,
+    #[serde(default = "default_autostart_retries")]
+    pub retries: u32,
+    #[serde(default = "default_autostart_retry_delay_seconds")]
+    pub retry_delay_seconds: u64,
+}
+
+impl Default for AutostartConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            max_concurrency: default_autostart_concurrency(),
+            retries: default_autostart_retries(),
+            retry_delay_seconds: default_autostart_retry_delay_seconds(),
+        }
+    }
+}
+
+impl AutostartConfig {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.max_concurrency == 0 {
+            return Err("invalid autostart.max_concurrency: must be >= 1".into());
+        }
+        if self.retry_delay_seconds == 0 {
+            return Err("invalid autostart.retry_delay_seconds: must be >= 1".into());
+        }
+        Ok(())
+    }
+}
+
+fn default_autostart_concurrency() -> usize {
+    4
+}
+
+fn default_autostart_retries() -> u32 {
+    2
+}
+
+fn default_autostart_retry_delay_seconds() -> u64 {
+    2
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -115,8 +169,9 @@ impl Config {
         Ok(())
     }
 
-    /// Validates all apps, runtime definitions, dependency graph, services, and domains.
+    /// Validates all apps, runtime definitions, dependency graph, services, domains, and autostart settings.
     pub fn validate(&self) -> Result<ResolvedDomains> {
+        self.autostart.validate()?;
         let mut seen = HashSet::new();
         for app in &self.apps {
             if !akbuzat_core::id::is_valid_app_id(&app.id) {
@@ -331,8 +386,48 @@ fn default_stop_timeout_seconds() -> u64 {
     5
 }
 
+fn default_restart_delay_seconds() -> u64 {
+    2
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
+}
+
+fn is_zero_i32(v: &i32) -> bool {
+    *v == 0
+}
+
+fn is_zero_u64(v: &u64) -> bool {
+    *v == 0
+}
+
+fn is_default_restart_delay(v: &u64) -> bool {
+    *v == default_restart_delay_seconds()
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RestartPolicy {
+    #[default]
+    #[serde(alias = "never")]
+    No,
+    OnFailure,
+    Always,
+}
+
+impl RestartPolicy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::No => "no",
+            Self::OnFailure => "on-failure",
+            Self::Always => "always",
+        }
+    }
+
+    pub fn is_no(&self) -> bool {
+        matches!(self, Self::No)
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -467,6 +562,21 @@ pub struct AppConfig {
     pub stop_timeout_seconds: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub depends_on: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub autostart: bool,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub autostart_order: i32,
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub autostart_delay_seconds: u64,
+    #[serde(default, skip_serializing_if = "RestartPolicy::is_no")]
+    pub restart: RestartPolicy,
+    #[serde(
+        default = "default_restart_delay_seconds",
+        skip_serializing_if = "is_default_restart_delay"
+    )]
+    pub restart_delay_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_restarts: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub container: Option<ContainerConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -529,6 +639,9 @@ impl AppConfig {
         }
         if self.stop_timeout_seconds == 0 {
             return Err(format!("app '{}': stop_timeout_seconds must be > 0", self.id).into());
+        }
+        if self.restart_delay_seconds == 0 {
+            return Err(format!("app '{}': restart_delay_seconds must be > 0", self.id).into());
         }
         if !self.ready_path.starts_with('/') {
             return Err(format!("app '{}': ready_path must start with '/'", self.id).into());
@@ -950,5 +1063,71 @@ mod tests {
             "#,
         );
         assert!(bad_domain.validate().is_err());
+    }
+
+    #[test]
+    fn validates_autostart_and_restart_policies() {
+        let cfg = parse_config(
+            r#"
+            [autostart]
+            enabled = true
+            max_concurrency = 2
+            retries = 3
+            retry_delay_seconds = 1
+
+            [[apps]]
+            id = "redis"
+            runtime = "docker"
+            autostart = true
+            autostart_order = -10
+            restart = "on-failure"
+            restart_delay_seconds = 3
+            max_restarts = 5
+
+            [apps.container]
+            image = "redis:7-alpine"
+
+            [[apps]]
+            id = "worker"
+            argv = ["node", "worker.mjs"]
+            transport = "none"
+            ready_check = "none"
+            depends_on = ["redis"]
+            autostart = true
+            autostart_delay_seconds = 2
+            restart = "always"
+            "#,
+        );
+        cfg.validate().unwrap();
+        assert_eq!(cfg.autostart.max_concurrency, 2);
+        assert_eq!(cfg.autostart.retries, 3);
+        assert!(cfg.apps[0].autostart);
+        assert_eq!(cfg.apps[0].autostart_order, -10);
+        assert_eq!(cfg.apps[0].restart, RestartPolicy::OnFailure);
+        assert_eq!(cfg.apps[0].restart_delay_seconds, 3);
+        assert_eq!(cfg.apps[0].max_restarts, Some(5));
+        assert_eq!(cfg.apps[1].restart, RestartPolicy::Always);
+        assert_eq!(cfg.apps[1].autostart_delay_seconds, 2);
+
+        let bad_concurrency = parse_config(
+            r#"
+            [autostart]
+            max_concurrency = 0
+            "#,
+        );
+        assert!(bad_concurrency.validate().is_err());
+
+        let bad_restart_delay = parse_config(
+            r#"
+            [[apps]]
+            id = "w"
+            argv = ["sh", "-c", "sleep 1"]
+            transport = "none"
+            ready_check = "none"
+            restart = "always"
+            restart_delay_seconds = 0
+            "#,
+        );
+        assert!(bad_restart_delay.validate().is_err());
     }
 }

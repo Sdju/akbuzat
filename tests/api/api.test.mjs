@@ -32,7 +32,7 @@ assert.deepEqual(cli('services','call','echo.copy','--value','hello'),{value:'he
 const identity=cli('services','call','demo.identity')
 assert.equal(identity.app,'myide')
 assert.equal(identity.admin,false)
-const {akbuzat}=await import('../sdk/akbuzat.ts')
+const {akbuzat}=await import('../../sdk/ts/akbuzat.ts')
 const sdk=akbuzat({AKBUZAT_API:url,AKBUZAT_TOKEN:token})
 const key=execFileSync(bin,['remote','init'],{encoding:'utf8'}).trim()
 execFileSync(bin,['clients','pair','phone','ws://127.0.0.1:4181',key])

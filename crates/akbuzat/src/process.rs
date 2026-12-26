@@ -186,11 +186,18 @@ mod tests {
     use crate::endpoint::Transport;
 
     async fn lifecycle(transport: Transport, placeholder: &str) -> Result<()> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let app = App {
             id: "demo".into(),
             permissions: vec![],
-            argv: vec!["node".into(), "scripts/demo.mjs".into(), placeholder.into()],
-            cwd: ".".into(),
+            argv: vec![
+                "node".into(),
+                root.join("examples/demo-app/server.mjs")
+                    .to_string_lossy()
+                    .into_owned(),
+                placeholder.into(),
+            ],
+            cwd: root,
             lifetime: Lifetime::Tabs,
             grace_seconds: 5,
             transport: Some(transport),
@@ -198,7 +205,7 @@ mod tests {
         let endpoint = Endpoint::new(
             transport,
             &app.argv,
-            std::path::Path::new("target"),
+            &std::env::temp_dir(),
             std::process::id() as usize,
         )?;
         let mut instance = Instance::new(app, endpoint);

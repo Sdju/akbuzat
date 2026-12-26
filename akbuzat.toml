@@ -1,6 +1,6 @@
 [[apps]]
 id = "myide"
-argv = ["node", "scripts/demo.mjs", "{port}"]
+argv = ["node", "examples/demo-app/server.mjs", "{port}"]
 cwd = "."
 lifetime = "tabs"
 grace_seconds = 5
@@ -8,7 +8,7 @@ permissions = ["lifecycle.hold", "services.echo.copy", "events.emit.demo.done"]
 
 [services.echo]
 transport = "stdio"
-argv = ["node", "scripts/echo.mjs"]
+argv = ["node", "examples/echo-service/echo.mjs"]
 methods = ["copy"]
 
 [services.demo]

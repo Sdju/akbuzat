@@ -14,7 +14,7 @@ const pin = createHash('sha256').update(cert.publicKey.export({type:'spki',forma
 execFileSync('python3',['scripts/native-host.py',dir,profile])
 const curl = (...args) => execFileSync('curl',['--noproxy',host,'--cacert',ca,'-sS',...args,url],{encoding:'utf8'})
 assert.equal(curl('-o','/dev/null','-w','%{http_code}'),'403')
-const ext = process.cwd() + '/extension'
+const ext = process.cwd() + '/apps/extension'
 const browser = spawn('chromium',['--headless','--no-first-run','--disable-background-networking',
   '--user-data-dir='+profile,'--load-extension='+ext,'--disable-extensions-except='+ext,
   '--remote-debugging-pipe','--ignore-certificate-errors-spki-list='+pin,'about:blank'],

@@ -17,7 +17,7 @@ import {
   subscribeRemoteEvents,
 } from "../packages/client/modules/remote-transport/index.ts";
 
-const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const akbuzatBin = resolve(repoRoot, "target/debug/akbuzat");
 
 function hasCaddy(): boolean {
@@ -170,7 +170,7 @@ describe.skipIf(!canRunLive)("Rust Akbuzat UI module + Hub E2EE Noise KK interop
       expect(listed.result[0]?.private).toBeUndefined();
 
       // 3. Verify built static UI served directly by Rust Akbuzat if dist exists
-      if (existsSync(resolve(repoRoot, "client/dist/index.html"))) {
+      if (existsSync(resolve(repoRoot, "apps/web/dist/index.html"))) {
         const html = await (await fetch(`${base}/`)).text();
         expect(html).toContain("Akbuzat");
         const remoteHtml = await (await fetch(`${base}/remote.html`)).text();

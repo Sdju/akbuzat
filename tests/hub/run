@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linux integration test. Run after cargo build, separately from test-api."""
+"""Linux integration test. Run after cargo build, separately from tests/api/run."""
 import base64
 import json
 import shutil
@@ -12,7 +12,7 @@ import tempfile
 import time
 from contextlib import ExitStack
 
-os.chdir(Path(__file__).resolve().parents[1])
+os.chdir(Path(__file__).resolve().parents[2])
 exe = "target/debug/akbuzat"
 
 

@@ -77,7 +77,7 @@ printf 'Authorization: Bearer %s\n' "$AKBUZAT_TOKEN" |
 ### TypeScript на сервере
 
 ```ts
-import {akbuzat} from './sdk/akbuzat.ts'
+import {akbuzat} from './sdk/ts/akbuzat.ts'
 
 const api = akbuzat(process.env)
 const lease = await api.lifecycle.hold('Build', 60)
@@ -121,7 +121,7 @@ try {
   JSON-RPC из stdin, пишет один ответ в stdout и завершается. Логи идут в stderr.
 - http запускает зарегистрированное TCP-приложение при необходимости.
   Оно должно проверять Bearer с AKBUZAT_SERVICE_TOKEN на своём пути RPC,
-  поскольку этот путь доступен и напрямую. См. [demo.mjs](../scripts/demo.mjs).
+  поскольку этот путь доступен и напрямую. См. [server.mjs](../examples/demo-app/server.mjs).
 
 Лимит ответа 1 МиБ. Бюджет вызова после запуска — 30 секунд. Для отмены
 передайте `operation` в services.call (CLI `--operation job1`) и вызовите
@@ -141,6 +141,6 @@ events.subscribe, events.unsubscribe и events.emit. Разрешения на �
 
 ## Проверки
 
-После сборки запустите на Linux `scripts/test-api` (Node.js 22.6+, curl,
-Caddy, timeout), затем `scripts/test-browser`. Обе проверки используют порт
+После сборки запустите на Linux `tests/api/run` (Node.js 22.6+, curl,
+Caddy, timeout), затем `tests/browser/run`. Обе проверки используют порт
 8443 по очереди и отдельные временные каталоги с секретами.

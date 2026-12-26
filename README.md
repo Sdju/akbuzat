@@ -5,6 +5,19 @@
 Общий [API v1](docs/api.md) доступен через HTTP(S), WebSocket, CLI и STDIO.
 Примеры удержаний, сервисов, событий и TypeScript SDK приведены в руководстве.
 
+Веб-интерфейс оператора и удалённый Hub-клиент описаны в [apps/web/README.md](apps/web/README.md).
+
+## Структура проекта
+
+- `crates/akbuzat/` — Rust-демон, CLI, API, Hub и native-host (Cargo workspace в корневом `Cargo.toml`).
+- `apps/web/` — веб-панель оператора и E2EE-клиент Hub (Vue + FEOD + Vite+).
+- `apps/extension/` — расширение Chromium (MV3) для отслеживания вкладок.
+- `sdk/ts/` — серверный TypeScript SDK (`akbuzat.ts`).
+- `examples/` — демонстрационные приложения и сервисы (`demo-app`, `echo-service`), подключённые в `akbuzat.toml`.
+- `tests/` — сквозные и интеграционные тесты (`tests/api/run`, `tests/browser/run`, `tests/hub/run`).
+- `scripts/` — вспомогательные скрипты запуска и настройки (`run`, `native-host.py`).
+- `docs/` — документация по API и Hub.
+
 Сквозной запуск проверен в Linux с Chromium. Для Windows x64 GNU и macOS
 ARM64 проверены типы и зависимости через cargo check и Clippy. Запуск на этих
 ОС ещё предстоит проверить.
@@ -42,7 +55,7 @@ TCP-порт приложения доступен локальным проце
 в Job Object сразу после запуска, поэтому потомки, созданные в этом промежутке,
 могут остаться вне группы.
 
-Для ручной настройки Native Messaging загрузите каталог extension как
+Для ручной настройки Native Messaging загрузите каталог `apps/extension` как
 распакованное расширение и возьмите ID из chrome://extensions. Выполните
 `python scripts/native-host.py RUNTIME USER_DATA_DIR --extension-id ID`.
 USER_DATA_DIR — каталог данных браузера, содержащий Default. На Windows
@@ -62,7 +75,7 @@ Chromium с поддержкой unpacked extensions, Node.js 22+, Python 3 и c
 ```sh
 cargo build
 cargo test
-scripts/test-browser
+tests/browser/run
 ```
 
 Тест запускает демон и отдельный профиль Chromium, проверяет отказ холодного
@@ -89,7 +102,7 @@ python3 scripts/native-host.py "$runtime" "$runtime/chromium"
 cert="$runtime/caddy/certificates/local/myide.ak.localhost/myide.ak.localhost.crt"
 pin=$(openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
 XDG_CONFIG_HOME="$runtime" chromium --user-data-dir="$runtime/chromium" \
-  --load-extension="$PWD/extension" --ignore-certificate-errors-spki-list="$pin" \
+  --load-extension="$PWD/apps/extension" --ignore-certificate-errors-spki-list="$pin" \
   about:blank https://myide.ak.localhost:8443/
 ```
 

@@ -102,7 +102,7 @@ fn is_https(headers: &HeaderMap) -> bool {
 fn ui_dist_dir() -> Option<PathBuf> {
     let dir = std::env::var_os("AKBUZAT_UI_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("client/dist"));
+        .unwrap_or_else(|| PathBuf::from("apps/web/dist"));
     dir.canonicalize().ok().filter(|p| p.is_dir())
 }
 
@@ -207,7 +207,7 @@ fn serve_path(rel: &str) -> Response {
     let Some(root) = ui_dist_dir() else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
-            "UI assets not built. Run `vp run build` in client/ or set AKBUZAT_UI_DIR.",
+            "UI assets not built. Run `vp run build` in apps/web/ or set AKBUZAT_UI_DIR.",
         )
             .into_response();
     };

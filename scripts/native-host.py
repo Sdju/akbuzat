@@ -17,7 +17,7 @@ project = Path(__file__).resolve().parents[1]
 runtime = args.runtime.resolve(strict=True)
 extension = args.extension_id
 if not extension and os.name != "nt":
-    digest = hashlib.sha256(bytes(project / 'extension')).hexdigest()[:32]
+    digest = hashlib.sha256(bytes(project / 'apps/extension')).hexdigest()[:32]
     extension = digest.translate(str.maketrans("0123456789abcdef", "abcdefghijklmnop"))
 if not extension or not re.fullmatch("[a-p]{32}", extension):
     parser.error("provide --extension-id from chrome://extensions")

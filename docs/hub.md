@@ -9,8 +9,8 @@ BLAKE2s, prologue `akbuzat/rpc/v1`). Ключи обеих сторон закр
 
 ## Проверка на одной машине
 
-После `cargo build --locked` запустите `scripts/test-hub` отдельно от
-`scripts/test-api` и `scripts/test-browser`. Нужны Linux, Python 3, Node.js
+После `cargo build --locked` запустите `tests/hub/run` отдельно от
+`tests/api/run` и `tests/browser/run`. Нужны Linux, Python 3, Node.js
 и Caddy, как для проверки локального API. Тест запускает собственные Hub,
 демон и клиенты во временных каталогах.
 
@@ -66,7 +66,7 @@ akbuzat clients qr phone --json
 TypeScript SDK.
 
 ```ts
-import {akbuzat} from './sdk/akbuzat.ts'
+import {akbuzat} from './sdk/ts/akbuzat.ts'
 
 const api = akbuzat(process.env)
 const {dataUrl} = await api.clients.qr('phone')
@@ -83,7 +83,7 @@ QR содержит тот же JSON, что печатает `clients pair` (а
 Первичный ввод публичного ключа клиента на ПК по-прежнему обязателен.
 Картинка не одноразовая и раскрывает маршрут. Удаляйте сохранённые копии.
 После `clients revoke` демон прекращает выдачу QR и приём подключений по
-этой привязке. При наличии `zbarimg` тест `scripts/test-hub` декодирует PNG
+этой привязке. При наличии `zbarimg` тест `tests/hub/run` декодирует PNG
 и подключает клиентов по считанным данным.
 
 ## Права

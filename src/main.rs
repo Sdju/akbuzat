@@ -1,4 +1,6 @@
 use std::future::IntoFuture;
+mod api;
+mod cli;
 mod endpoint;
 mod native;
 mod platform;
@@ -19,7 +21,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::{process::Command, sync::Mutex, time::Instant};
+use tokio::{process::Command, sync::Mutex};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 type Registry = Arc<HashMap<String, Arc<Mutex<Instance>>>>;
@@ -28,6 +30,8 @@ type Registry = Arc<HashMap<String, Arc<Mutex<Instance>>>>;
 #[serde(deny_unknown_fields)]
 struct Config {
     apps: Vec<App>,
+    #[serde(default)]
+    services: HashMap<String, api::service::Service>,
 }
 
 #[derive(Deserialize)]
@@ -35,6 +39,8 @@ struct Config {
 struct App {
     id: String,
     argv: Vec<String>,
+    #[serde(default)]
+    permissions: Vec<String>,
     #[serde(default)]
     transport: Option<endpoint::Transport>,
     cwd: PathBuf,
@@ -128,6 +134,9 @@ async fn main() -> Result<()> {
                 .ok_or("missing host directory")?,
         );
     }
+    if mode != "native" && mode != "serve" {
+        return cli::run(std::env::args().skip(1).collect()).await;
+    }
     let dir = PathBuf::from(args.next().ok_or("missing directory")?).canonicalize()?;
     if mode == "native" {
         return native::forward(&dir);
@@ -144,6 +153,10 @@ async fn main() -> Result<()> {
     };
     let config: Config = toml::from_str(&fs::read_to_string("akbuzat.toml")?)?;
     let mut apps = HashMap::new();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let url = format!("http://{addr}/api/v1/rpc");
+    let mut sessions = HashMap::new();
     let mut caddy = String::from(
         r#"{
  admin off
@@ -155,9 +168,15 @@ async fn main() -> Result<()> {
 }
 "#,
     );
+    caddy.push_str(&format!("https://api.ak.localhost:8443 {{\n bind 127.0.0.1 [::1]\n tls internal\n reverse_proxy {addr}\n}}\n"));
     for (i, app) in config.apps.into_iter().enumerate() {
         let id = &app.id;
-        if !valid_id(id) || apps.contains_key(id) || app.argv.is_empty() || app.grace_seconds == 0 {
+        if id == "api"
+            || !valid_id(id)
+            || apps.contains_key(id)
+            || app.argv.is_empty()
+            || app.grace_seconds == 0
+        {
             return Err(format!("invalid or duplicate app {id}").into());
         }
         let transport = app.transport.unwrap_or_else(|| {
@@ -184,15 +203,19 @@ https://{id}.ak.localhost:8443 {{
 }}
 "#,
         ));
-        apps.insert(
-            id.clone(),
-            Arc::new(Mutex::new(Instance::new(app, endpoint))),
-        );
+        let key = id.clone();
+        let mut instance = Instance::new(app, endpoint);
+        instance.api_url = url.clone();
+        sessions.insert(key.clone(), instance.session.clone());
+        apps.insert(key, Arc::new(Mutex::new(instance)));
     }
     if apps.is_empty() {
         return Err("no apps".into());
     }
     let reg = Arc::new(apps);
+    let router_api = api::router(reg.clone(), sessions, config.services, &dir, &url)?;
+    let rpc = axum::serve(listener, router_api).into_future();
+    tokio::pin!(rpc);
     let file = dir.join("Caddyfile");
     fs::write(&file, caddy)?;
     let mut proxy = Command::new("caddy")
@@ -216,11 +239,12 @@ https://{id}.ak.localhost:8443 {{
         tokio::select! {
             result = &mut shutdown => break result.map_err(Into::into),
             result = proxy.wait() => break Err(format!("caddy exited {result:?}").into()),
+            result = &mut rpc => break result.map_err(Into::into),
             result = &mut auth => break result.map_err(Into::into),
             result = &mut updates => break result,
             _ = tick.tick() => for entry in reg.values() {
                 if let Ok(mut app) = entry.clone().try_lock_owned() {
-                    if app.deadline.is_some_and(|d| d <= Instant::now()) {
+                    if app.due() {
                         tokio::spawn(async move { app.stop().await });
                     }
                 }
@@ -231,6 +255,7 @@ https://{id}.ak.localhost:8443 {{
     for entry in reg.values() {
         entry.lock().await.stop().await;
     }
+    let _ = fs::remove_file(dir.join("client.json"));
     platform::cleanup(&dir);
     outcome
 }

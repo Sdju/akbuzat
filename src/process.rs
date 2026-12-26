@@ -1,3 +1,4 @@
+use crate::api::session::{token, Shared};
 use crate::{endpoint::Endpoint, platform};
 use crate::{App, Lifetime, Result};
 use std::time::Duration;
@@ -9,6 +10,12 @@ use tokio::{
 
 pub struct Instance {
     app: App,
+    pub session: Shared,
+    pub api_url: String,
+    pub endpoint_for_service: Option<String>,
+    pub service_token: String,
+    held: bool,
+    detached: bool,
     endpoint: Endpoint,
     child: Option<(Child, platform::Group)>,
     present: bool,
@@ -18,7 +25,20 @@ pub struct Instance {
 
 impl Instance {
     pub fn new(app: App, endpoint: Endpoint) -> Self {
+        let session = Shared::default();
+        session.lock().unwrap().permissions = app.permissions.clone();
+        let endpoint_for_service = match &endpoint {
+            Endpoint::Tcp { port, .. } => Some(format!("http://127.0.0.1:{port}")),
+            #[cfg(unix)]
+            _ => None,
+        };
         Self {
+            session,
+            api_url: String::new(),
+            endpoint_for_service,
+            service_token: String::new(),
+            held: false,
+            detached: false,
             app,
             endpoint,
             child: None,
@@ -30,14 +50,56 @@ impl Instance {
 
     pub fn observe(&mut self, present: bool) {
         if self.present && !present && self.app.lifetime == Lifetime::Tabs && self.child.is_some() {
+            self.detached = true;
             self.defer();
         }
         if present {
+            self.detached = false;
             self.deadline = None;
         }
         self.present = present;
     }
 
+    pub fn background(&mut self) {
+        if !self.present && self.app.lifetime == Lifetime::Tabs {
+            self.detached = true;
+            self.defer();
+        }
+    }
+    pub fn running(&mut self) -> bool {
+        if let Some((child, _)) = &mut self.child {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                self.clear();
+            }
+        }
+        self.child.is_some()
+    }
+    fn clear(&mut self) {
+        self.child = None;
+        self.session.lock().unwrap().reset();
+        self.held = false;
+        self.detached = false;
+        self.deadline = None;
+    }
+    pub fn due(&mut self) -> bool {
+        if !self.running() {
+            return false;
+        }
+        let mut session = self.session.lock().unwrap();
+        let held = session.held();
+        if held {
+            self.deadline = None;
+        } else if self.held && self.detached {
+            self.deadline =
+                Some(Instant::now() + Duration::from_secs(self.app.grace_seconds.into()));
+        }
+        self.held = held;
+        if self.deadline.is_some_and(|d| d <= Instant::now()) {
+            session.reset();
+            return true;
+        }
+        false
+    }
     fn defer(&mut self) {
         self.deadline = Some(Instant::now() + Duration::from_secs(self.app.grace_seconds.into()));
     }
@@ -50,8 +112,7 @@ impl Instance {
                 }
                 return Ok(true);
             }
-            self.child = None;
-            self.deadline = None;
+            self.clear();
         }
         if !nav {
             return Ok(false);
@@ -60,13 +121,22 @@ impl Instance {
             return Err("startup cooldown".into());
         }
         self.endpoint.prepare()?;
+        let credential = token()?;
+        self.service_token = token()?;
         let (child, group) = platform::spawn(
             Command::new(&self.app.argv[0])
                 .args(self.app.argv[1..].iter().map(|a| self.endpoint.expand(a)))
+                .env("AKBUZAT_API", &self.api_url)
+                .env("AKBUZAT_APP_ID", &self.app.id)
+                .env("AKBUZAT_INSTANCE_ID", &self.app.id)
+                .env("AKBUZAT_TOKEN", &credential)
+                .env("AKBUZAT_SERVICE_TOKEN", &self.service_token)
+                .env_remove("AKBUZAT_RUNTIME")
                 .current_dir(&self.app.cwd)
                 .kill_on_drop(true),
         )?;
         eprintln!("starting {} pid={:?}", self.app.id, child.id());
+        self.session.lock().unwrap().token = Some(credential);
         self.child = Some((child, group));
         match timeout(Duration::from_secs(20), self.ready()).await {
             Ok(Ok(())) => Ok(true),
@@ -98,6 +168,9 @@ impl Instance {
     }
 
     pub async fn stop(&mut self) {
+        self.session.lock().unwrap().reset();
+        self.held = false;
+        self.detached = false;
         self.deadline = None;
         if let Some((mut child, group)) = self.child.take() {
             eprintln!("stopping {}", self.app.id);
@@ -115,6 +188,7 @@ mod tests {
     async fn lifecycle(transport: Transport, placeholder: &str) -> Result<()> {
         let app = App {
             id: "demo".into(),
+            permissions: vec![],
             argv: vec!["node".into(), "scripts/demo.mjs".into(), placeholder.into()],
             cwd: ".".into(),
             lifetime: Lifetime::Tabs,

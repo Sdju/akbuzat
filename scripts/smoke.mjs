@@ -53,7 +53,9 @@ function assertStopped(body){
   assert.throws(()=>process.kill(pid,0),{code:"ESRCH"})
   assert.equal(curl("-o","/dev/null","-w","%{http_code}"),"403")
 }
-const timer=setTimeout(()=>{browser.kill(); process.exitCode=1},30000)
+const lifecycle=(op,...args)=>JSON.parse(execFileSync('target/debug/akbuzat',
+  ['lifecycle',op,'--app','myide',...args],{env:{...process.env,AKBUZAT_RUNTIME:dir}}))
+const timer=setTimeout(()=>{browser.kill(); process.exitCode=1},50000)
 try {
   const [a,b]=await Promise.all([open(),open()])
   console.log(a.body)
@@ -75,7 +77,11 @@ try {
   const next = await open()
   assert.notEqual(next.body,b.body)
   console.log(next.body)
+  const lease=lifecycle('hold','--reason','browser test','--ttl','20')
   await send('Target.closeTarget',{targetId:next.targetId})
+  await wait(6500)
+  assert.equal(curl(),next.body)
+  assert.equal(lifecycle('release',lease.id),true)
   await wait(6000)
   assertStopped(next.body)
   console.log('PASS')

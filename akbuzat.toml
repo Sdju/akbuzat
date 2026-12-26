@@ -4,3 +4,15 @@ argv = ["node", "scripts/demo.mjs", "{port}"]
 cwd = "."
 lifetime = "tabs"
 grace_seconds = 5
+permissions = ["lifecycle.hold", "services.echo.copy", "events.emit.demo.done"]
+
+[services.echo]
+transport = "stdio"
+argv = ["node", "scripts/echo.mjs"]
+methods = ["copy"]
+
+[services.demo]
+transport = "http"
+app = "myide"
+path = "/rpc"
+methods = ["identity"]

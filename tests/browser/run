@@ -8,7 +8,7 @@ server=$!
 trap 'kill -TERM "$server" 2>/dev/null || true; wait "$server" || true' EXIT
 for i in {1..100}; do
   if ! kill -0 "$server"; then cat "$dir/server.log"; exit 1; fi
-  if [[ -s "$dir/caddy/certificates/local/myide.ak.localhost/myide.ak.localhost.crt" ]]; then break; fi
+  if [[ -s "$dir/caddy/certificates/local/wildcard_.ak.localhost/wildcard_.ak.localhost.crt" ]]; then break; fi
   sleep 0.1
 done
 node tests/browser/smoke.mjs "$dir"

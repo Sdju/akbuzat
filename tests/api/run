@@ -8,7 +8,7 @@ server=$!
 trap 'kill -TERM "$server" 2>/dev/null || true; wait "$server" || true' EXIT
 for i in {1..100}; do
   if ! kill -0 "$server"; then cat "$dir/server.log"; exit 1; fi
-  if [[ -s "$dir/caddy/certificates/local/api.ak.localhost/api.ak.localhost.crt" ]]; then break; fi
+  if [[ -s "$dir/caddy/certificates/local/wildcard_.ak.localhost/wildcard_.ak.localhost.crt" ]]; then break; fi
   sleep 0.1
 done
 AKBUZAT_RUNTIME="$dir" timeout 45 node --experimental-strip-types tests/api/api.test.mjs

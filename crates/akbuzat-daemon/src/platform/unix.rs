@@ -34,6 +34,44 @@ pub fn lock(dir: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
+pub fn is_locked(dir: &Path) -> bool {
+    let path = dir.join("daemon.lock");
+    let Ok(file) = fs::OpenOptions::new().read(true).write(true).open(&path) else {
+        return false;
+    };
+    unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) != 0 }
+}
+
+pub fn process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    let res = unsafe { libc::kill(pid as i32, 0) };
+    if res == 0 {
+        return true;
+    }
+    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+pub fn terminate_process(pid: u32, force: bool) -> Result<()> {
+    if pid == 0 {
+        return Ok(());
+    }
+    let sig = if force { libc::SIGKILL } else { libc::SIGTERM };
+    if unsafe { libc::kill(pid as i32, sig) } != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::ESRCH) {
+            return Err(err.into());
+        }
+    }
+    Ok(())
+}
+
+pub fn spawn_detached(command: &mut std::process::Command) -> Result<std::process::Child> {
+    use std::os::unix::process::CommandExt;
+    Ok(command.process_group(0).spawn()?)
+}
+
 pub async fn listeners(dir: &Path) -> Result<(Listener, Listener, String, String)> {
     cleanup(dir);
     let auth = dir.join("auth.sock");

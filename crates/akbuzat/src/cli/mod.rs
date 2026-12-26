@@ -3,6 +3,7 @@
 mod apps;
 mod clients;
 mod context;
+mod daemon;
 mod events;
 mod lifecycle;
 mod meta;
@@ -14,6 +15,7 @@ use crate::{
         apps::AppsCommand,
         clients::ClientsCommand,
         context::ExecContext,
+        daemon::DaemonCommand,
         events::EventsCommand,
         lifecycle::LifecycleCommand,
         meta::{ApiCommand, CallArgs, HubCommand, SelfCommand},
@@ -34,7 +36,9 @@ use std::path::PathBuf;
     about,
     propagate_version = true,
     after_long_help = "Examples:\n  \
-        akbuzat serve /tmp/ak-runtime\n  \
+        akbuzat daemon start ~/.local/share/akbuzat\n  \
+        akbuzat daemon logs -f ~/.local/share/akbuzat\n  \
+        akbuzat trust ~/.local/share/akbuzat\n  \
         akbuzat apps list --json\n  \
         akbuzat lifecycle hold --app myide --reason Build -- cargo build\n  \
         akbuzat services call echo.copy --value hello\n  \
@@ -82,11 +86,33 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
-    /// Run the local Akbuzat daemon in a runtime directory.
+    /// Run the local Akbuzat daemon in the foreground.
     Serve {
         /// Runtime directory for daemon state, sockets, and certificates.
         #[arg(value_name = "DIRECTORY")]
         directory: PathBuf,
+    },
+
+    /// Start, stop, restart, inspect, and view logs of the background Akbuzat daemon.
+    Daemon {
+        #[command(subcommand)]
+        command: DaemonCommand,
+    },
+
+    /// Install the runtime directory's Caddy local Root CA into system/browser trust stores.
+    Trust {
+        /// Persistent runtime directory containing (or to initialize) Caddy's local CA.
+        /// Falls back to `--runtime` / `AKBUZAT_RUNTIME`.
+        #[arg(value_name = "DIRECTORY")]
+        directory: Option<PathBuf>,
+    },
+
+    /// Remove the runtime directory's Caddy local Root CA from system/browser trust stores.
+    Untrust {
+        /// Runtime directory containing Caddy's local CA.
+        /// Falls back to `--runtime` / `AKBUZAT_RUNTIME`.
+        #[arg(value_name = "DIRECTORY")]
+        directory: Option<PathBuf>,
     },
 
     /// Run the Chromium Native Messaging host bridge for a daemon runtime directory.
@@ -174,6 +200,15 @@ pub async fn execute(cli: Cli) -> Result<()> {
 
     match cli.command {
         Command::Serve { directory } => akbuzat_daemon::serve(&directory).await,
+        Command::Daemon { command } => daemon::run(command, config.runtime, cli.json).await,
+        Command::Trust { directory } => {
+            let dir = resolve_runtime_dir(directory, config.runtime)?;
+            akbuzat_daemon::trust_ca(&dir).await
+        }
+        Command::Untrust { directory } => {
+            let dir = resolve_runtime_dir(directory, config.runtime)?;
+            akbuzat_daemon::untrust_ca(&dir).await
+        }
         Command::Native { directory } => {
             let dir = directory.canonicalize()?;
             akbuzat_daemon::run_native_host(&dir)
@@ -186,6 +221,15 @@ pub async fn execute(cli: Cli) -> Result<()> {
             run_rpc(command, ExecContext::local(&config, cli.json)).await
         }
     }
+}
+
+pub(crate) fn resolve_runtime_dir(
+    positional: Option<PathBuf>,
+    global: Option<PathBuf>,
+) -> Result<PathBuf> {
+    positional
+        .or(global)
+        .ok_or_else(|| "pass a runtime DIRECTORY, set AKBUZAT_RUNTIME, or use --runtime".into())
 }
 
 pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result<()> {
@@ -240,5 +284,18 @@ mod tests {
                 })
             } if id == "myide"
         ));
+
+        let cli = Cli::try_parse_from(["akbuzat", "trust", "/var/lib/akbuzat"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::Trust {
+                directory: Some(ref dir)
+            } if dir == &PathBuf::from("/var/lib/akbuzat")
+        ));
+
+        let cli =
+            Cli::try_parse_from(["akbuzat", "--runtime", "/var/lib/akbuzat", "untrust"]).unwrap();
+        assert_eq!(cli.runtime, Some(PathBuf::from("/var/lib/akbuzat")));
+        assert!(matches!(cli.command, Command::Untrust { directory: None }));
     }
 }

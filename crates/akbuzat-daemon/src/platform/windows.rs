@@ -12,8 +12,15 @@ use std::{
 pub use tokio::net::{TcpListener as Listener, TcpStream as Stream};
 use tokio::process::{Child, Command};
 use windows_sys::Win32::{
+    Foundation::{CloseHandle, WAIT_TIMEOUT},
     Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG},
-    System::JobObjects::*,
+    System::{
+        JobObjects::*,
+        Threading::{
+            OpenProcess, TerminateProcess, WaitForSingleObject, PROCESS_QUERY_LIMITED_INFORMATION,
+            PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        },
+    },
 };
 
 pub fn lock(dir: &Path) -> Result<fs::File> {
@@ -23,6 +30,62 @@ pub fn lock(dir: &Path) -> Result<fs::File> {
         .truncate(false)
         .share_mode(0)
         .open(dir.join("daemon.lock"))?)
+}
+
+pub fn is_locked(dir: &Path) -> bool {
+    let path = dir.join("daemon.lock");
+    if !path.exists() {
+        return false;
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .share_mode(0)
+        .open(&path)
+        .is_err()
+}
+
+pub fn process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    let handle = unsafe {
+        OpenProcess(
+            PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+            0,
+            pid,
+        )
+    };
+    if handle.is_null() {
+        return false;
+    }
+    let alive = unsafe { WaitForSingleObject(handle, 0) } == WAIT_TIMEOUT;
+    unsafe { CloseHandle(handle) };
+    alive
+}
+
+pub fn terminate_process(pid: u32, _force: bool) -> Result<()> {
+    if pid == 0 {
+        return Ok(());
+    }
+    let handle = unsafe { OpenProcess(PROCESS_TERMINATE, 0, pid) };
+    if handle.is_null() {
+        return Ok(());
+    }
+    let ok = unsafe { TerminateProcess(handle, 1) };
+    unsafe { CloseHandle(handle) };
+    if ok == 0 {
+        return Err(io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+pub fn spawn_detached(command: &mut std::process::Command) -> Result<std::process::Child> {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+    Ok(command
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .spawn()?)
 }
 
 pub async fn listeners(dir: &Path) -> Result<(Listener, Listener, String, String)> {

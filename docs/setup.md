@@ -43,8 +43,12 @@ TCP-порт приложения доступен локальным проце
 USER_DATA_DIR — каталог данных браузера, содержащий Default. На Windows
 скрипт копирует отладочный exe в RUNTIME и выводит путь манифеста. Регистрацию
 в реестре выполняют отдельно по [инструкции для браузера](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging).
-После пересборки обновите копию, закрыв браузер. Автоматической установки
-доверия к CA нет. Без расширения для проверки запуска можно использовать
+После пересборки обновите копию, закрыв браузер. Для установки доверия к
+локальному CA Caddy в системное хранилище и NSS-базу браузеров выполните
+`akbuzat trust <постоянный_каталог>` (для удаления — `akbuzat untrust <каталог>`).
+Используйте для этого постоянный runtime-каталог (не одноразовый `/tmp/...`).
+На Linux для доверия в Chromium и Firefox требуется утилита `certutil` из пакета
+`nss` / `libnss3-tools`. Без расширения для проверки запуска можно использовать
 режим manual.
 
 ## Проверка за один запуск на Linux
@@ -81,7 +85,7 @@ scripts/run "$runtime"
 
 ```sh
 python3 scripts/native-host.py "$runtime" "$runtime/chromium"
-cert="$runtime/caddy/certificates/local/myide.ak.localhost/myide.ak.localhost.crt"
+cert="$runtime/caddy/certificates/local/wildcard_.ak.localhost/wildcard_.ak.localhost.crt"
 pin=$(openssl x509 -in "$cert" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
 XDG_CONFIG_HOME="$runtime" chromium --user-data-dir="$runtime/chromium" \
   --load-extension="$PWD/apps/extension" --ignore-certificate-errors-spki-list="$pin" \

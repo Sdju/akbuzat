@@ -2,6 +2,7 @@
 
 pub mod api;
 pub mod config;
+pub mod control;
 pub mod platform;
 pub mod runtime;
 pub mod state;
@@ -23,9 +24,21 @@ pub fn run_native_host(dir: &Path) -> Result<()> {
     bridge::forward(dir)
 }
 
+pub async fn trust_ca(dir: &Path) -> Result<()> {
+    runtime::caddy::trust(dir).await
+}
+
+pub async fn untrust_ca(dir: &Path) -> Result<()> {
+    runtime::caddy::untrust(dir).await
+}
+
 pub async fn serve(dir: &Path) -> Result<()> {
     let dir = dir.canonicalize()?;
     let _lock = platform::lock(&dir)?;
+    let _ = fs::write(
+        dir.join(control::PID_FILE),
+        format!("{}\n", std::process::id()),
+    );
     let (auth_listener, tabs, auth_address, secret) = platform::listeners(&dir).await?;
     let config = Config::load(Path::new("akbuzat.toml"))?;
 
@@ -95,6 +108,7 @@ pub async fn serve(dir: &Path) -> Result<()> {
         entry.lock().await.stop().await;
     }
     let _ = fs::remove_file(dir.join("client.json"));
+    let _ = fs::remove_file(dir.join(control::PID_FILE));
     platform::cleanup(&dir);
     outcome
 }

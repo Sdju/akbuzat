@@ -9,7 +9,7 @@ const profile = dir + '/chromium'
 const host = "myide.ak.localhost"
 const url = 'https://' + host + ':8443/src/main.rs?line=2'
 const ca = dir + '/caddy/pki/authorities/local/root.crt'
-const cert = new X509Certificate(readFileSync(dir+'/caddy/certificates/local/'+host+'/'+host+'.crt'))
+const cert = new X509Certificate(readFileSync(dir+'/caddy/certificates/local/wildcard_.ak.localhost/wildcard_.ak.localhost.crt'))
 const pin = createHash('sha256').update(cert.publicKey.export({type:'spki',format:'der'})).digest('base64')
 execFileSync('python3',['scripts/native-host.py',dir,profile])
 const curl = (...args) => execFileSync('curl',['--noproxy',host,'--cacert',ca,'-sS',...args,url],{encoding:'utf8'})

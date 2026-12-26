@@ -3,6 +3,7 @@ mod remote;
 pub mod service;
 pub mod session;
 mod transport;
+mod ui;
 use crate::{Registry, Result};
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -19,6 +20,9 @@ const METHODS: &[(&str, &str)] = &[
     ("api.describe", "method"),
     ("api.schema", ""),
     ("self.get", ""),
+    ("clients.list", ""),
+    ("clients.pair", "id hub publicKey permissions?"),
+    ("clients.revoke", "id"),
     ("clients.qr", "id"),
     ("apps.list", ""),
     ("apps.get", "id"),
@@ -75,7 +79,7 @@ pub fn router(
             .build()?,
     });
     tokio::spawn(remote::watch(api.clients.clone(), api.clone()));
-    Ok(transport::router(api))
+    Ok(transport::router(api.clone()).merge(ui::router(api)))
 }
 fn string<'a>(p: &'a Value, key: &str) -> std::result::Result<&'a str, Error> {
     p[key]
@@ -173,6 +177,67 @@ impl Api {
             "self.get" => Ok(
                 json!({"app":caller.app(),"admin":caller.admin(),"permissions":caller.permissions}),
             ),
+            "clients.list" => {
+                if !caller.admin() {
+                    return Err(DENIED);
+                }
+                let dir = self.clients.clone();
+                let list = tokio::task::spawn_blocking(move || crate::tunnel::list_grants(&dir))
+                    .await
+                    .map_err(|_| INTERNAL)?
+                    .map_err(|_| INTERNAL)?;
+                Ok(json!(list
+                    .into_iter()
+                    .map(|(id, grant)| grant.summary(id))
+                    .collect::<Vec<_>>()))
+            }
+            "clients.pair" => {
+                if !caller.admin() {
+                    return Err(DENIED);
+                }
+                let id = string(p, "id")?.to_owned();
+                let hub = string(p, "hub")?.to_owned();
+                let key = string(p, "publicKey")?.to_owned();
+                let permissions = match p.get("permissions") {
+                    None => vec![],
+                    Some(v) => v
+                        .as_array()
+                        .ok_or(INVALID)?
+                        .iter()
+                        .map(|item| {
+                            item.as_str()
+                                .filter(|s| !s.is_empty() && s.len() <= 256)
+                                .map(str::to_owned)
+                                .ok_or(INVALID)
+                        })
+                        .collect::<std::result::Result<Vec<_>, _>>()?,
+                };
+                let dir = self.clients.clone();
+                tokio::task::spawn_blocking(move || {
+                    let grant = crate::tunnel::pair_grant(&dir, &id, &hub, &key, permissions)
+                        .map_err(|_| INVALID)?;
+                    let qr_data_url = qr::qr_data_url(&grant).ok();
+                    Ok(json!({
+                        "invitation": grant.invitation(),
+                        "qrDataUrl": qr_data_url,
+                    }))
+                })
+                .await
+                .map_err(|_| INTERNAL)?
+            }
+            "clients.revoke" => {
+                if !caller.admin() {
+                    return Err(DENIED);
+                }
+                let id = string(p, "id")?.to_owned();
+                let dir = self.clients.clone();
+                tokio::task::spawn_blocking(move || {
+                    crate::tunnel::revoke_grant(&dir, &id).map_err(|_| (-32004, "unknown client"))
+                })
+                .await
+                .map_err(|_| INTERNAL)??;
+                Ok(json!(true))
+            }
             "clients.qr" => self.client_qr(caller, string(p, "id")?).await,
             "apps.list" => {
                 if !caller.remote() && !caller.allows("apps.list") {

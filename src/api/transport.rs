@@ -17,15 +17,17 @@ pub(super) fn router(api: Arc<Api>) -> Router {
         .with_state(api)
 }
 fn credentials(api: &Api, h: &HeaderMap) -> std::result::Result<String, StatusCode> {
-    let token = h
+    if let Some(token) = h
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    if api.identify(token).is_none() {
-        return Err(StatusCode::UNAUTHORIZED);
+    {
+        return api
+            .identify(token)
+            .map(|_| token.into())
+            .ok_or(StatusCode::UNAUTHORIZED);
     }
-    Ok(token.into())
+    super::ui::session_cookie_token(api, h).ok_or(StatusCode::UNAUTHORIZED)
 }
 async fn http(
     State(api): State<Arc<Api>>,

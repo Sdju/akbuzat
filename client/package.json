@@ -1,0 +1,71 @@
+{
+  "name": "akbuzat-client",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vue + FEOD + Vite+ (Bun) operator console and E2EE Noise KK remote Hub client for Akbuzat",
+  "workspaces": {
+    "packages": [
+      "packages/*"
+    ],
+    "catalog": {
+      "@iconify-json/lucide": "^1.2.169",
+      "@noble/ciphers": "^1.3.0",
+      "@noble/curves": "^1.9.7",
+      "@noble/hashes": "^1.8.0",
+      "@o-feod/oxlint-structure-plugin": "0.3.0",
+      "@types/node": "^26.6.12",
+      "@types/ws": "^8.18.2",
+      "@vitejs/plugin-vue": "^6.1.2",
+      "@vue/content-mapper": "4.0.0-alpha.19",
+      "typescript": "7.1.2",
+      "unplugin-icons": "^24.0.1",
+      "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000",
+      "vite-plus": "1.12.0",
+      "vue": "^3.5.48",
+      "vue-router": "^5.7.7",
+      "ws": "^8.23.4",
+      "zod": "^4.6.7"
+    }
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp run build:prepare && vp run --cache build:app",
+    "build:prepare": "vp run --cache architecture && vp run --cache types",
+    "build:app": "vp build",
+    "architecture": "bun scripts/check-feod.mjs",
+    "types": "tsc -p tsconfig.vue.json --runExternalCode --noEmit --singleThreaded",
+    "test": "vp run --cache architecture && vp test run",
+    "test:unit": "vp test run packages/core/tests packages/client/tests",
+    "check": "vp run build:prepare && vp test run && vp run --cache build:app",
+    "fmt": "vp fmt",
+    "lint": "vp lint"
+  },
+  "devDependencies": {
+    "@akbuzat/client": "workspace:*",
+    "@akbuzat/core": "workspace:*",
+    "@iconify-json/lucide": "catalog:",
+    "@o-feod/oxlint-structure-plugin": "catalog:",
+    "@types/node": "catalog:",
+    "@types/ws": "catalog:",
+    "@vitejs/plugin-vue": "catalog:",
+    "@vue/content-mapper": "catalog:",
+    "typescript": "catalog:",
+    "unplugin-icons": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "vue": "catalog:",
+    "vue-router": "catalog:",
+    "ws": "catalog:",
+    "zod": "catalog:"
+  },
+  "overrides": {
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.5000"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "bun",
+      "version": "1.5.0"
+    }
+  }
+}

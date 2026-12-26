@@ -62,6 +62,75 @@ impl Grant {
             ..self.peer.clone()
         }
     }
+    pub fn summary(&self, id: String) -> serde_json::Value {
+        let mut public_hex = String::with_capacity(64);
+        for b in self.peer.public {
+            use std::fmt::Write;
+            let _ = write!(public_hex, "{b:02x}");
+        }
+        serde_json::json!({
+            "id": id,
+            "hub": self.peer.hub,
+            "routePrefix": &self.peer.route[..self.peer.route.len().min(12)],
+            "publicHex": public_hex,
+            "permissions": self.permissions,
+        })
+    }
+}
+pub fn pair_grant(
+    clients: &Path,
+    id: &str,
+    hub: &str,
+    key: &str,
+    permissions: Vec<String>,
+) -> Result<Grant> {
+    if !crate::valid_id(id) {
+        return Err("invalid client id".into());
+    }
+    let (private, _) = generate()?;
+    let peer = Peer {
+        hub: hub.trim_end_matches('/').into(),
+        route: crate::api::session::token()?,
+        public: decode(key)?,
+    };
+    peer.url("listen")?;
+    let grant = Grant {
+        peer,
+        private,
+        permissions,
+    };
+    fs::create_dir_all(clients)?;
+    create(&clients.join(id), &grant)?;
+    Ok(grant)
+}
+pub fn revoke_grant(clients: &Path, id: &str) -> Result<()> {
+    if !crate::valid_id(id) {
+        return Err("invalid client id".into());
+    }
+    fs::remove_file(clients.join(id))?;
+    Ok(())
+}
+pub fn list_grants(clients: &Path) -> Result<Vec<(String, Grant)>> {
+    if !clients.exists() {
+        return Ok(vec![]);
+    }
+    let mut out = Vec::new();
+    for entry in fs::read_dir(clients)? {
+        let entry = entry?;
+        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+            continue;
+        };
+        if !crate::valid_id(&name) {
+            continue;
+        }
+        if let Ok(bytes) = fs::read(entry.path()) {
+            if let Ok(grant) = serde_json::from_slice::<Grant>(&bytes) {
+                out.push((name, grant));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(out)
 }
 pub fn directory() -> Result<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("AKBUZAT_RUNTIME").ok_or("set AKBUZAT_RUNTIME")?)
@@ -84,12 +153,6 @@ fn create(path: &Path, value: &impl Serialize) -> Result<()> {
 pub fn manage(args: &[String]) -> Result<()> {
     let dir = directory()?;
     let clients = dir.join("clients");
-    let path = |id: &str| -> Result<PathBuf> {
-        if !crate::valid_id(id) {
-            return Err("invalid client id".into());
-        }
-        Ok(clients.join(id))
-    };
     match args
         .iter()
         .map(String::as_str)
@@ -110,33 +173,20 @@ pub fn manage(args: &[String]) -> Result<()> {
             create(&dir.join("peer.json"), &peer)?;
         }
         ["clients", "pair", id, hub, key, permissions @ ..] => {
-            let (private, _) = generate()?;
-            let peer = Peer {
-                hub: hub.trim_end_matches('/').into(),
-                route: crate::api::session::token()?,
-                public: decode(key)?,
-            };
-            peer.url("listen")?;
-            let grant = Grant {
-                peer,
-                private,
-                permissions: permissions.iter().map(|s| s.to_string()).collect(),
-            };
-            fs::create_dir_all(&clients)?;
-            create(&path(id)?, &grant)?;
+            let grant = pair_grant(
+                &clients,
+                id,
+                hub,
+                key,
+                permissions.iter().map(|s| s.to_string()).collect(),
+            )?;
             println!("{}", serde_json::to_string(&grant.invitation())?);
         }
-        ["clients", "revoke", id] => fs::remove_file(path(id)?)?,
+        ["clients", "revoke", id] => revoke_grant(&clients, id)?,
         ["clients", "list"] => {
             fs::create_dir_all(&clients)?;
-            for entry in fs::read_dir(clients)? {
-                let entry = entry?;
-                let g: Grant = serde_json::from_slice(&fs::read(entry.path())?)?;
-                println!(
-                    "{} {:?}",
-                    entry.file_name().to_string_lossy(),
-                    g.permissions
-                );
+            for (name, g) in list_grants(&clients)? {
+                println!("{name} {:?}", g.permissions);
             }
         }
         _ => return Err("invalid pairing command, see --help".into()),

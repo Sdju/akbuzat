@@ -2,6 +2,13 @@ use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use qrcode::{Color, QrCode};
 
+pub(super) fn qr_data_url(grant: &crate::tunnel::Grant) -> std::result::Result<String, Error> {
+    let payload = serde_json::to_vec(&grant.invitation()).map_err(|_| INTERNAL)?;
+    let code = QrCode::new(payload).map_err(|_| (-32012, "invitation too large for QR"))?;
+    let png = render(&code).map_err(|_| INTERNAL)?;
+    Ok(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+}
+
 impl Api {
     pub(super) async fn client_qr(&self, caller: &Caller<'_>, id: &str) -> Reply {
         if !crate::valid_id(id) {
@@ -18,10 +25,7 @@ impl Api {
             })?;
             let grant: crate::tunnel::Grant =
                 serde_json::from_slice(&bytes).map_err(|_| INTERNAL)?;
-            let payload = serde_json::to_vec(&grant.invitation()).map_err(|_| INTERNAL)?;
-            let code = QrCode::new(payload).map_err(|_| (-32012, "invitation too large for QR"))?;
-            let png = render(&code).map_err(|_| INTERNAL)?;
-            Ok(json!({"dataUrl":format!("data:image/png;base64,{}", STANDARD.encode(png))}))
+            Ok(json!({"dataUrl": qr_data_url(&grant)?}))
         })
         .await
         .map_err(|_| INTERNAL)?

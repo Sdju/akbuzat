@@ -1,0 +1,236 @@
+/*
+ * Дизайн-система Akbuzat Client (на базе токенов Projector).
+ * Цвета, типографика, радиусы, отступы и слои заданы здесь; компоненты используют только токены.
+ */
+:root {
+  color-scheme: dark;
+
+  --bg: #10100f;
+  --bg-2: #171716;
+  --bg-3: #20201c;
+  --bg-4: #2a2a26;
+  --bg-sunken: #0c0c0b;
+  --canvas: #080807;
+
+  --line: #2c2c28;
+  --line-strong: #46463f;
+
+  --text: #ecece6;
+  --text-2: #c9c9bf;
+  --muted: #a5a59d;
+  --faint: #92928b;
+
+  --focus: #d8d2c4;
+  --accent: #b8ab77;
+  --run: #8fbf8a;
+  --err: #d19585;
+  --warn: #c4b386;
+  --info: #7fb0d6;
+
+  --hover: color-mix(in srgb, var(--text) 5%, transparent);
+  --active: color-mix(in srgb, var(--text) 9%, transparent);
+  --selection: #3a3934;
+  --overlay: #00000099;
+
+  --shadow-popover: 0 12px 32px #0008;
+  --shadow-modal: 0 18px 60px #0009;
+
+  --sans: "Noto Sans", "DejaVu Sans", "Liberation Sans", system-ui, sans-serif;
+  --mono: "Noto Sans Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 20px;
+  --fs-xl: 26px;
+  --lh: 1.45;
+  --track-label: 0.08em;
+
+  --r-sm: 3px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --r-full: 999px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --control-h: 32px;
+  --control-h-sm: 28px;
+
+  --t-fast: 0.12s ease;
+  --t-base: 0.18s ease;
+
+  --z-sticky: 10;
+  --z-popover: 100;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f7f6f1;
+  --bg-2: #efeee8;
+  --bg-3: #e5e3db;
+  --bg-4: #d9d6cb;
+  --bg-sunken: #fbfaf7;
+  --canvas: #eceae3;
+
+  --line: #d9d6cc;
+  --line-strong: #b6b2a6;
+
+  --text: #1d1d1a;
+  --text-2: #38382f;
+  --muted: #51514a;
+  --faint: #5d5d55;
+
+  --focus: #6d5f2c;
+  --accent: #6d5b23;
+  --run: #2e6933;
+  --err: #a13a2c;
+  --warn: #785712;
+  --info: #246287;
+
+  --selection: #cfcabc;
+  --overlay: #00000066;
+}
+
+[data-theme="contrast"] {
+  color-scheme: dark;
+
+  --bg: #000000;
+  --bg-2: #080808;
+  --bg-3: #121212;
+  --bg-4: #1e1e1e;
+  --bg-sunken: #000000;
+  --canvas: #000000;
+
+  --line: #3d3d3d;
+  --line-strong: #7a7a7a;
+
+  --text: #ffffff;
+  --text-2: #ededed;
+  --muted: #c2c2c2;
+  --faint: #a8a8a8;
+
+  --focus: #ffd45c;
+  --accent: #ffd45c;
+  --run: #7dff9b;
+  --err: #ff9b8a;
+  --warn: #ffd166;
+  --info: #8fd8ff;
+
+  --selection: #3d3d3d;
+  --overlay: #000000d9;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: var(--fs-sm);
+  line-height: var(--lh);
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  appearance: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+input,
+textarea,
+select {
+  width: 100%;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  padding: var(--sp-2) 10px;
+  outline: none;
+  transition: border-color var(--t-fast);
+}
+
+input:hover:not(:disabled, :focus),
+textarea:hover:not(:disabled, :focus),
+select:hover:not(:disabled, :focus) {
+  border-color: var(--line-strong);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--focus);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--faint);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: auto;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 76px;
+}
+
+select option {
+  background: var(--bg-2);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--selection);
+}
+
+* {
+  scrollbar-color: var(--bg-4) transparent;
+}
+
+@media (max-width: 700px) {
+  :root {
+    --control-h: 40px;
+    --control-h-sm: 36px;
+  }
+}

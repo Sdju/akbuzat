@@ -170,10 +170,16 @@ async fn main() -> Result<()> {
 }
 "#,
     );
-    caddy.push_str(&format!("https://api.ak.localhost:8443 {{\n bind 127.0.0.1 [::1]\n tls internal\n reverse_proxy {addr}\n}}\n"));
+    caddy.push_str(&format!(
+        "https://api.ak.localhost:8443 {{\n bind 127.0.0.1 [::1]\n tls internal\n reverse_proxy {addr}\n}}\n"
+    ));
+    caddy.push_str(&format!(
+        "https://ui.ak.localhost:8443 {{\n bind 127.0.0.1 [::1]\n tls internal\n reverse_proxy {addr}\n}}\n"
+    ));
     for (i, app) in config.apps.into_iter().enumerate() {
         let id = &app.id;
         if id == "api"
+            || id == "ui"
             || !valid_id(id)
             || apps.contains_key(id)
             || app.argv.is_empty()

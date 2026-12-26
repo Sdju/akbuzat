@@ -1,0 +1,6 @@
+[[apps]]
+id = "myide"
+argv = ["python3", "scripts/demo.py", "{socket}"]
+cwd = "."
+lifetime = "tabs"
+grace_seconds = 5

@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "commands": [
+    {
+      "id": "64e102b9-e620-4c43-8ffc-f3ffb91cbdf0",
+      "name": "shell",
+      "cmd": "bash"
+    }
+  ],
+  "defaultCommandId": "64e102b9-e620-4c43-8ffc-f3ffb91cbdf0"
+}

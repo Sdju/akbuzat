@@ -5,7 +5,41 @@
       "id": "64e102b9-e620-4c43-8ffc-f3ffb91cbdf0",
       "name": "shell",
       "cmd": "bash"
+    },
+    {
+      "id": "95d224ec-04bd-464e-8402-3502a07e1e4c",
+      "name": "Akbuzat · демон + панель",
+      "cmd": "export AKBUZAT_RUNTIME=\"${XDG_RUNTIME_DIR:?}/akbuzat-projector\" && mkdir -p -m 700 \"$AKBUZAT_RUNTIME\" && cargo build --locked && (cd apps/web && vp run build) && exec scripts/run \"$AKBUZAT_RUNTIME\""
+    },
+    {
+      "id": "249f101a-4392-423d-a10a-e2f0ce69c078",
+      "name": "UI · Vite (после запуска демона)",
+      "cmd": "export AKBUZAT_RUNTIME=\"${XDG_RUNTIME_DIR:?}/akbuzat-projector\" && ../../target/debug/akbuzat apps list >/dev/null && AKBUZAT_CLIENT_PORT=4188 vp dev",
+      "cwd": "apps/web",
+      "url": "http://127.0.0.1:4188/",
+      "mode": "window"
+    },
+    {
+      "id": "37fbef77-422d-431f-80ba-b636a6d91cad",
+      "name": "CLI · управление приложениями",
+      "cmd": "export AKBUZAT_RUNTIME=\"${XDG_RUNTIME_DIR:?}/akbuzat-projector\" PATH=\"$PWD/target/debug:$PWD/target/usr/bin:$PATH\" && akbuzat apps list && exec bash --norc -i"
+    },
+    {
+      "id": "8e36d8a0-b9df-46ca-a76d-a45c3f1936f8",
+      "name": "Rust · формат, Clippy, тесты",
+      "cmd": "cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked"
+    },
+    {
+      "id": "02fee448-3e46-4a7a-a6ca-3b9e303a5e4c",
+      "name": "UI · линтер, типы, тесты, сборка",
+      "cmd": "export PATH=\"$PWD/../../target/usr/bin:$PATH\" && vp lint && vp run check",
+      "cwd": "apps/web"
+    },
+    {
+      "id": "4e05e307-8e35-43f2-bf3b-130afd8e282d",
+      "name": "E2E · API, Hub, браузер (остановить демон)",
+      "cmd": "export PATH=\"$PWD/target/usr/bin:$PATH\" && cargo build --locked && tests/api/run && tests/hub/run && tests/browser/run"
     }
   ],
-  "defaultCommandId": "64e102b9-e620-4c43-8ffc-f3ffb91cbdf0"
+  "defaultCommandId": "95d224ec-04bd-464e-8402-3502a07e1e4c"
 }

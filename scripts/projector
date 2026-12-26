@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")/.."
+export PATH="$PWD/target/debug:$PWD/target/usr/bin:$HOME/.vite-plus/bin:$HOME/.cargo/bin:$PATH"
+mode=${1:?serve, dev or cli}
+local_runtime=${XDG_RUNTIME_DIR:?}/akbuzat-projector
+ready() { timeout 2 target/debug/akbuzat apps list >/dev/null 2>&1; }
+connect() {
+  for dir in "$local_runtime" /tmp/akbuzat-demo; do
+    [[ -d $dir && ! -L $dir && -O $dir && $(stat -c %a "$dir") == 700 ]] || continue
+    export AKBUZAT_RUNTIME=$dir
+    if ready; then echo "Akbuzat: подключён к $dir"; return 0; fi
+  done
+  return 1
+}
+if [[ $mode == serve ]]; then
+  cargo build --locked
+  (cd apps/web && vp run build)
+elif [[ ! -x target/debug/akbuzat ]]; then
+  cargo build --locked
+fi
+if ! connect; then
+  if [[ $mode != serve ]]; then echo 'Сначала запустите «Akbuzat · демон + панель».' >&2; exit 1; fi
+  if ss -H -ltn 'sport = :8443' | grep -q .; then echo 'Порт 8443 занят, доступный демон не найден.' >&2; exit 1; fi
+  export AKBUZAT_RUNTIME=$local_runtime
+  mkdir -p -m 700 "$local_runtime"
+  [[ -O $local_runtime && ! -L $local_runtime && $(stat -c %a "$local_runtime") == 700 ]] || exit 1
+  exec scripts/run "$local_runtime"
+fi
+case $mode in
+  serve)
+    echo 'Демон уже работает. https://ui.ak.localhost:8443/ — Ctrl+C завершит только наблюдение.'
+    while sleep 5 && ready; do :; done ;;
+  dev) cd apps/web; unset AKBUZAT_API; export AKBUZAT_CLIENT_PORT=4188; exec vp dev ;;
+  cli) akbuzat apps list; exec bash --norc -i ;;
+  *) exit 2 ;;
+esac

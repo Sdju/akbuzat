@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="Аҡбуҙат">
+  <g fill="#87702e">
+    <path fill="none" stroke="#87702e" stroke-width="7" stroke-linecap="round" d="M53 12H18Q6 12 6 24V76Q6 88 18 88H32M6 34H39"/>
+    <circle cx="18" cy="23" r="3"/>
+    <circle cx="28" cy="23" r="3"/>
+    <circle cx="38" cy="23" r="3"/>
+  </g>
+  <path fill="#171716" fill-rule="evenodd" d="M22 91.5Q31 67 53 49L36 53Q45 34 66 23L64 9Q75 14 79 26L85 33V42L98 63L94 73L84 76L71 64Q62 64 59 56Q58 72 74 91.5ZM72 38L78 44L81 38Z"/>
+</svg>

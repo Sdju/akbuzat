@@ -4,6 +4,7 @@ use crate::cli::context::{parse_json_object, read_stdin_json, ExecContext};
 use akbuzat_core::Result;
 use clap::{Args, Subcommand};
 use serde_json::{json, Value};
+use std::path::PathBuf;
 
 #[derive(Debug, Subcommand)]
 pub enum HubCommand {
@@ -12,6 +13,10 @@ pub enum HubCommand {
         /// Listen address in `HOST:PORT` format (e.g. `127.0.0.1:4181`).
         #[arg(value_name = "ADDRESS")]
         address: String,
+
+        /// Optional directory with built web assets (serves `remote.html` at `/`).
+        #[arg(long, env = "AKBUZAT_HUB_UI_DIR", value_name = "DIR")]
+        ui_dir: Option<PathBuf>,
     },
 }
 
@@ -54,7 +59,7 @@ pub struct CallArgs {
 
 pub(crate) async fn run_hub(command: HubCommand) -> Result<()> {
     match command {
-        HubCommand::Serve { address } => akbuzat_hub::serve(&address).await,
+        HubCommand::Serve { address, ui_dir } => akbuzat_hub::serve_with_ui(&address, ui_dir).await,
     }
 }
 

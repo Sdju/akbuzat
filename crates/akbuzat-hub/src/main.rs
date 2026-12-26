@@ -2,6 +2,7 @@
 
 use akbuzat_hub::Result;
 use clap::{Parser, Subcommand};
+use std::path::PathBuf;
 
 /// Standalone Akbuzat opaque WebSocket rendezvous hub.
 #[derive(Debug, Parser)]
@@ -19,6 +20,10 @@ struct Cli {
     /// Listen address in `HOST:PORT` format (shorthand for `serve <ADDRESS>`).
     #[arg(required = true, value_name = "ADDRESS")]
     address: Option<String>,
+
+    /// Optional directory with built web assets (serves `remote.html` at `/`).
+    #[arg(long, env = "AKBUZAT_HUB_UI_DIR", global = true, value_name = "DIR")]
+    ui_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -38,7 +43,7 @@ async fn main() -> Result<()> {
         Some(Command::Serve { address }) => address,
         None => cli.address.ok_or("missing listen address")?,
     };
-    akbuzat_hub::serve(&addr).await
+    akbuzat_hub::serve_with_ui(&addr, cli.ui_dir).await
 }
 
 #[cfg(test)]
@@ -52,11 +57,20 @@ mod tests {
         let shorthand = Cli::try_parse_from(["akbuzat-hub", "127.0.0.1:4181"]).unwrap();
         assert!(shorthand.command.is_none());
         assert_eq!(shorthand.address.as_deref(), Some("127.0.0.1:4181"));
+        assert!(shorthand.ui_dir.is_none());
 
-        let serve = Cli::try_parse_from(["akbuzat-hub", "serve", "127.0.0.1:4181"]).unwrap();
+        let serve = Cli::try_parse_from([
+            "akbuzat-hub",
+            "serve",
+            "127.0.0.1:4181",
+            "--ui-dir",
+            "/app/ui",
+        ])
+        .unwrap();
         assert!(matches!(
             serve.command,
             Some(Command::Serve { ref address }) if address == "127.0.0.1:4181"
         ));
+        assert_eq!(serve.ui_dir, Some(PathBuf::from("/app/ui")));
     }
 }

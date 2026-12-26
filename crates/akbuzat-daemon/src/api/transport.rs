@@ -27,7 +27,17 @@ pub(crate) fn router(api: Arc<Api>) -> Router {
         .with_state(api)
 }
 
-fn credentials(api: &Api, headers: &HeaderMap) -> std::result::Result<String, StatusCode> {
+/// Bearer-token-only `/api/v1/rpc` router exposed to containers via the host gateway bridge.
+pub(crate) fn bearer_only_router(api: Arc<Api>) -> Router {
+    Router::new()
+        .route(
+            "/api/v1/rpc",
+            post(http_bearer_only).get(upgrade_bearer_only),
+        )
+        .with_state(api)
+}
+
+fn bearer_credentials(api: &Api, headers: &HeaderMap) -> std::result::Result<String, StatusCode> {
     if let Some(token) = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -38,7 +48,44 @@ fn credentials(api: &Api, headers: &HeaderMap) -> std::result::Result<String, St
             .map(|_| token.into())
             .ok_or(StatusCode::UNAUTHORIZED);
     }
+    Err(StatusCode::UNAUTHORIZED)
+}
+
+fn credentials(api: &Api, headers: &HeaderMap) -> std::result::Result<String, StatusCode> {
+    if let Ok(token) = bearer_credentials(api, headers) {
+        return Ok(token);
+    }
     session_cookie_token(api, headers).ok_or(StatusCode::UNAUTHORIZED)
+}
+
+async fn http_bearer_only(
+    State(api): State<Arc<Api>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let token = match bearer_credentials(&api, &headers) {
+        Ok(t) => t,
+        Err(status) => return status.into_response(),
+    };
+    let response = tokio::spawn(async move { handle(&api, &token, &body, None).await }).await;
+    match response {
+        Ok(Some(value)) => Json(value).into_response(),
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+async fn upgrade_bearer_only(
+    State(api): State<Arc<Api>>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    match bearer_credentials(&api, &headers) {
+        Ok(token) => ws
+            .max_message_size(1024 * 1024)
+            .on_upgrade(move |socket| stream(socket, api, token)),
+        Err(status) => status.into_response(),
+    }
 }
 
 async fn http(

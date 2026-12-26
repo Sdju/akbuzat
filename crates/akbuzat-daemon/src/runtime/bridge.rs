@@ -72,7 +72,7 @@ pub async fn read(mut stream: platform::Stream, secret: &str) -> Result<Snapshot
 
 pub async fn serve_snapshots(
     reg: Registry,
-    domains: ResolvedDomains,
+    domains: std::sync::Arc<std::sync::RwLock<ResolvedDomains>>,
     listener: platform::Listener,
     secret: String,
 ) -> Result<()> {
@@ -82,10 +82,17 @@ pub async fn serve_snapshots(
         if let Ok(Ok(snapshot)) =
             tokio::time::timeout(Duration::from_secs(2), read(stream, &secret)).await
         {
-            let active = resolve_snapshot_apps(&snapshot, &domains);
+            let active = {
+                let domains_guard = domains.read().unwrap();
+                resolve_snapshot_apps(&snapshot, &domains_guard)
+            };
             profiles.insert(snapshot.profile, active);
-            for (id, entry) in reg.iter() {
-                let present = profiles.values().any(|apps| apps.contains(id));
+            let entries: Vec<_> = {
+                let map = reg.read().unwrap();
+                map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+            };
+            for (id, entry) in entries {
+                let present = profiles.values().any(|apps| apps.contains(&id));
                 entry.lock().await.observe(present);
             }
         }

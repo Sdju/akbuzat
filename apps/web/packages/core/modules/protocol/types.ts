@@ -41,9 +41,45 @@ export const leaseSchema = z.object({
 
 export type LeaseInfo = z.infer<typeof leaseSchema>;
 
+export const appLogEntrySchema = z.object({
+  seq: z.number(),
+  tsMs: z.number(),
+  stream: z.enum(["stdout", "stderr"]),
+  line: z.string(),
+});
+
+export type AppLogEntry = z.infer<typeof appLogEntrySchema>;
+
+export const appLogsResponseSchema = z.object({
+  id: z.string(),
+  lines: z.array(appLogEntrySchema),
+});
+
+export type AppLogsResponse = z.infer<typeof appLogsResponseSchema>;
+
+export const configReloadResultSchema = z.object({
+  reloaded: z.boolean(),
+  added: z.array(z.string()),
+  updated: z.array(z.string()),
+  removed: z.array(z.string()),
+});
+
+export type ConfigReloadResult = z.infer<typeof configReloadResultSchema>;
+
 export const appStatusSchema = z.object({
   id: z.string(),
   running: z.boolean(),
+  runtime: z.enum(["process", "docker", "podman", "compose"]).optional(),
+  transport: z.enum(["tcp", "unix", "none"]).optional(),
+  lifetime: z.enum(["tabs", "manual"]).optional(),
+  graceSeconds: z.number().optional(),
+  readyCheck: z.enum(["http", "tcp", "none"]).optional(),
+  readyPath: z.string().optional(),
+  startTimeoutSeconds: z.number().optional(),
+  stopTimeoutSeconds: z.number().optional(),
+  dependsOn: z.array(z.string()).optional(),
+  image: z.string().nullable().optional(),
+  composeFiles: z.array(z.string()).nullable().optional(),
   url: z.string().nullable().optional(),
   domains: z.array(z.string()).optional(),
   leases: z.array(leaseSchema).optional(),

@@ -81,9 +81,11 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
 }
 
 pub(crate) fn session_cookie_token(api: &Api, headers: &HeaderMap) -> Option<String> {
-    if !is_same_origin(headers, &api.allowed_ui_hosts) {
+    let hosts = api.allowed_ui_hosts.read().unwrap();
+    if !is_same_origin(headers, &hosts) {
         return None;
     }
+    drop(hosts);
     let candidate = cookie_value(headers, COOKIE_NAME)?;
     ct_eq(candidate.as_bytes(), api.admin.as_bytes()).then(|| api.admin.clone())
 }
@@ -142,7 +144,7 @@ async fn session_login(
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Response {
-    if !is_same_origin(&headers, &api.allowed_ui_hosts) {
+    if !is_same_origin(&headers, &api.allowed_ui_hosts.read().unwrap()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let Some(token) = body.get("token").and_then(Value::as_str) else {
@@ -166,7 +168,7 @@ async fn session_login(
 }
 
 async fn session_logout(State(api): State<Arc<Api>>, headers: HeaderMap) -> Response {
-    if !is_same_origin(&headers, &api.allowed_ui_hosts) {
+    if !is_same_origin(&headers, &api.allowed_ui_hosts.read().unwrap()) {
         return StatusCode::FORBIDDEN.into_response();
     }
     let secure = if is_https(&headers) { "; Secure" } else { "" };

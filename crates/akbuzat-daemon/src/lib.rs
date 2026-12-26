@@ -1,4 +1,4 @@
-//! Akbuzat daemon: process supervisor, Caddy reverse-proxy orchestrator, RPC API, and Web UI server.
+//! Akbuzat daemon: process/container supervisor, Caddy reverse-proxy orchestrator, RPC API, and Web UI server.
 
 pub mod api;
 pub mod config;
@@ -9,16 +9,26 @@ pub mod state;
 pub mod tray;
 
 use crate::{
+    api::RuntimeControl,
     config::Config,
     runtime::{
         auth, bridge,
         caddy::Caddyfile,
+        container,
         endpoint::Endpoint,
-        process::{Instance, Registry},
+        process::{has_running_dependent, new_registry, Instance},
     },
 };
-use akbuzat_core::{id::is_valid_app_id, Result};
-use std::{collections::HashMap, fs, future::IntoFuture, path::Path, sync::Arc, time::Duration};
+use akbuzat_core::Result;
+use std::{
+    collections::HashMap,
+    fs,
+    future::IntoFuture,
+    net::TcpListener as StdTcpListener,
+    path::{Path, PathBuf},
+    sync::{atomic::AtomicUsize, Arc, RwLock},
+    time::Duration,
+};
 use tokio::sync::Mutex;
 
 pub fn run_native_host(dir: &Path) -> Result<()> {
@@ -33,6 +43,13 @@ pub async fn untrust_ca(dir: &Path) -> Result<()> {
     runtime::caddy::untrust(dir).await
 }
 
+fn reserve_ephemeral_loopback_addr() -> Result<std::net::SocketAddr> {
+    let listener = StdTcpListener::bind("127.0.0.1:0")?;
+    let addr = listener.local_addr()?;
+    drop(listener);
+    Ok(addr)
+}
+
 pub async fn serve(dir: &Path) -> Result<()> {
     let dir = dir.canonicalize()?;
     let _lock = platform::lock(&dir)?;
@@ -40,89 +57,128 @@ pub async fn serve(dir: &Path) -> Result<()> {
         dir.join(control::PID_FILE),
         format!("{}\n", std::process::id()),
     );
+
+    let runtime_tag = container::runtime_tag(&dir);
     let (auth_listener, tabs, auth_address, secret) = platform::listeners(&dir).await?;
-    let config = Config::load(Path::new("akbuzat.toml"))?;
-    let domains = config.resolve_domains()?;
+    let config_path = PathBuf::from("akbuzat.toml");
+    let config = Config::load(&config_path)?;
+    let domains = config.validate()?;
+
+    if config.apps.iter().any(|a| {
+        matches!(
+            a.runtime,
+            config::AppRuntime::Docker | config::AppRuntime::Podman
+        )
+    }) {
+        container::reconcile_orphans(&runtime_tag).await;
+    }
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
     let url = format!("http://{addr}/api/v1/rpc");
 
+    // Secondary Bearer-token-only RPC listener for containers with `api_access = true`.
+    let bridge_listener = tokio::net::TcpListener::bind("0.0.0.0:0").await.ok();
+    let bridge_port = bridge_listener
+        .as_ref()
+        .and_then(|l| l.local_addr().ok())
+        .map(|a| a.port());
+
+    let caddy_admin_addr = reserve_ephemeral_loopback_addr()?;
     let mut caddy = Caddyfile::with_domains(
         addr,
-        auth_address,
+        auth_address.clone(),
         &secret,
         domains.base.clone(),
         domains.port,
         domains.api_hosts.clone(),
         domains.ui_hosts.clone(),
-    );
+    )
+    .with_admin_addr(caddy_admin_addr);
+
     let mut apps = HashMap::new();
     let mut sessions = HashMap::new();
     let mut tray_specs = Vec::new();
+    let initial_app_count = config.apps.len();
 
-    for (i, app) in config.apps.into_iter().enumerate() {
-        let id = &app.id;
-        if !is_valid_app_id(id)
-            || apps.contains_key(id)
-            || app.argv.is_empty()
-            || app.grace_seconds == 0
-        {
-            return Err(format!("invalid or duplicate app {id}").into());
+    for (i, app) in config.apps.iter().cloned().enumerate() {
+        let id = app.id.clone();
+        let app_domains = domains.apps.get(&id).cloned();
+        let endpoint = Endpoint::new_for_app(&app, &dir, i)?;
+        if let (Some(upstream), Some(dom)) = (endpoint.upstream()?, app_domains.as_ref()) {
+            caddy.add_app_with_domains(&id, &upstream, dom.patterns.clone());
         }
-        if let Some(spec) = &app.tray {
-            spec.validate()
-                .map_err(|err| format!("invalid tray config for {id}: {err}"))?;
-        }
-        let app_domains = domains
-            .apps
-            .get(id)
-            .cloned()
-            .ok_or_else(|| format!("missing resolved domains for {id}"))?;
-        let transport = app.resolved_transport();
-        let endpoint = Endpoint::new(transport, &app.argv, &dir, i)?;
-        let upstream = endpoint.upstream()?;
-        caddy.add_app_with_domains(id, &upstream, app_domains.patterns.clone());
 
-        let key = id.clone();
-        tray_specs.push((key.clone(), app.cwd.clone(), app.tray.clone()));
+        tray_specs.push((id.clone(), app.cwd.clone(), app.tray.clone()));
         let mut instance = Instance::new(app, endpoint, app_domains);
         instance.api_url = url.clone();
-        sessions.insert(key.clone(), instance.session.clone());
-        apps.insert(key, Arc::new(Mutex::new(instance)));
-    }
-    if apps.is_empty() {
-        return Err("no apps".into());
+        instance.container_api_bridge_port = bridge_port;
+        instance.runtime_tag = runtime_tag.clone();
+        sessions.insert(id.clone(), instance.session.clone());
+        apps.insert(id, Arc::new(Mutex::new(instance)));
     }
 
     let (tray_backend, tray_rx) = tray::create_backend(&dir, config.tray.enabled);
     let tray = tray::TrayManager::new(&tray_specs, tray_backend);
-    for entry in apps.values() {
-        entry.lock().await.tray = Some(tray.clone());
-    }
 
-    let reg: Registry = Arc::new(apps);
-    let (router_api, events) = api::router(
+    let shared_domains = Arc::new(RwLock::new(domains.clone()));
+    let control = Arc::new(RuntimeControl {
+        config_path,
+        runtime_dir: dir.clone(),
+        runtime_tag: runtime_tag.clone(),
+        api_url: url.clone(),
+        api_addr: addr,
+        caddy_admin_addr: Some(caddy_admin_addr),
+        auth_address,
+        auth_secret: secret.clone(),
+        container_api_bridge_port: bridge_port,
+        config: RwLock::new(config.clone()),
+        domains: shared_domains.clone(),
+        next_endpoint_index: AtomicUsize::new(initial_app_count),
+    });
+
+    let reg = new_registry(apps);
+    let bundle = api::router(
         reg.clone(),
         sessions,
         config.services,
         tray.clone(),
         domains.allowed_ui_hosts(),
+        Some(control),
         &dir,
         &url,
     )?;
+
+    // Attach tray manager and live event bus (for log streaming) to all initial instances.
+    {
+        let entries: Vec<_> = reg.read().unwrap().values().cloned().collect();
+        for entry in entries {
+            let mut guard = entry.lock().await;
+            guard.tray = Some(tray.clone());
+            guard.events = Some(bundle.events.clone());
+        }
+    }
+
     tokio::spawn(tray::dispatch_events(
         tray.clone(),
         reg.clone(),
-        events,
+        bundle.events,
         tray_rx,
     ));
-    let rpc = axum::serve(listener, router_api).into_future();
+
+    if let Some(bridge_listener) = bridge_listener {
+        let bridge_router = bundle.container_rpc_router;
+        tokio::spawn(async move {
+            let _ = axum::serve(bridge_listener, bridge_router).await;
+        });
+    }
+
+    let rpc = axum::serve(listener, bundle.local_router).into_future();
     tokio::pin!(rpc);
 
     let mut proxy = caddy.spawn(&dir)?;
     let auth = axum::serve(auth_listener, auth::router(reg.clone(), secret.clone())).into_future();
-    let updates = bridge::serve_snapshots(reg.clone(), domains, tabs, secret);
+    let updates = bridge::serve_snapshots(reg.clone(), shared_domains, tabs, secret);
     let shutdown = platform::shutdown();
     tokio::pin!(auth, updates, shutdown);
 
@@ -134,10 +190,21 @@ pub async fn serve(dir: &Path) -> Result<()> {
             result = &mut rpc => break result.map_err(Into::into),
             result = &mut auth => break result.map_err(Into::into),
             result = &mut updates => break result,
-            _ = tick.tick() => for entry in reg.values() {
-                if let Ok(mut app) = entry.clone().try_lock_owned() {
-                    if app.due() {
-                        tokio::spawn(async move { app.stop().await });
+            _ = tick.tick() => {
+                let entries: Vec<_> = {
+                    let map = reg.read().unwrap();
+                    map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+                };
+                for (id, entry) in entries {
+                    if let Ok(mut app) = entry.clone().try_lock_owned() {
+                        if app.due() {
+                            let reg_clone = reg.clone();
+                            tokio::spawn(async move {
+                                if !has_running_dependent(&reg_clone, &id).await {
+                                    app.stop().await;
+                                }
+                            });
+                        }
                     }
                 }
             }
@@ -146,8 +213,20 @@ pub async fn serve(dir: &Path) -> Result<()> {
 
     tray.shutdown();
     let _ = proxy.kill().await;
-    for entry in reg.values() {
-        entry.lock().await.stop().await;
+    let mut had_containers = false;
+    let entries: Vec<_> = reg.read().unwrap().values().cloned().collect();
+    for entry in entries {
+        let mut guard = entry.lock().await;
+        if matches!(
+            guard.app.runtime,
+            config::AppRuntime::Docker | config::AppRuntime::Podman
+        ) {
+            had_containers = true;
+        }
+        guard.stop().await;
+    }
+    if had_containers {
+        container::reconcile_orphans(&runtime_tag).await;
     }
     let _ = fs::remove_file(dir.join("client.json"));
     let _ = fs::remove_file(dir.join(control::PID_FILE));

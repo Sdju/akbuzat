@@ -11,7 +11,9 @@ mod tray;
 mod ui;
 
 use crate::{
-    config::ServiceConfig, runtime::process::Registry, state::session::SharedSession,
+    config::{Config, ResolvedDomains, ServiceConfig},
+    runtime::{caddy::Caddyfile, process::Registry},
+    state::session::SharedSession,
     tray::TrayManager,
 };
 use akbuzat_core::{
@@ -22,28 +24,32 @@ use akbuzat_tunnel::GrantStore;
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    path::Path,
-    sync::Arc,
+    net::SocketAddr,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, RwLock,
+    },
 };
 use tokio::sync::broadcast;
 
-#[derive(Clone, Copy)]
-pub(crate) enum Principal<'a> {
+#[derive(Clone)]
+pub(crate) enum Principal {
     Operator,
-    App(&'a str),
+    App(String),
     Remote,
 }
 
 pub(crate) struct Caller<'a> {
-    pub(crate) principal: Principal<'a>,
+    pub(crate) principal: Principal,
     pub(crate) token: &'a str,
     pub(crate) permissions: Vec<String>,
 }
 
-impl<'a> Caller<'a> {
-    pub(crate) fn app(&self) -> Option<&'a str> {
-        if let Principal::App(id) = self.principal {
-            Some(id)
+impl Caller<'_> {
+    pub(crate) fn app(&self) -> Option<&str> {
+        if let Principal::App(id) = &self.principal {
+            Some(id.as_str())
         } else {
             None
         }
@@ -62,17 +68,71 @@ impl<'a> Caller<'a> {
     }
 }
 
+/// Live runtime metadata required to add/remove apps, reload `akbuzat.toml`, and hot-reload Caddy.
+pub struct RuntimeControl {
+    pub config_path: PathBuf,
+    pub runtime_dir: PathBuf,
+    pub runtime_tag: String,
+    pub api_url: String,
+    pub api_addr: SocketAddr,
+    pub caddy_admin_addr: Option<SocketAddr>,
+    pub auth_address: String,
+    pub auth_secret: String,
+    pub container_api_bridge_port: Option<u16>,
+    pub config: RwLock<Config>,
+    pub domains: Arc<RwLock<ResolvedDomains>>,
+    pub next_endpoint_index: AtomicUsize,
+}
+
+impl RuntimeControl {
+    pub fn next_index(&self) -> usize {
+        self.next_endpoint_index.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Rebuilds the Caddyfile from the current registry + resolved domains and triggers a live reload.
+    pub async fn reload_caddy(&self, reg: &Registry) -> Result<()> {
+        let Some(admin_addr) = self.caddy_admin_addr else {
+            return Ok(());
+        };
+        let domains = self.domains.read().unwrap().clone();
+        let mut caddy = Caddyfile::with_domains(
+            self.api_addr,
+            self.auth_address.clone(),
+            &self.auth_secret,
+            domains.base.clone(),
+            domains.port,
+            domains.api_hosts.clone(),
+            domains.ui_hosts.clone(),
+        )
+        .with_admin_addr(admin_addr);
+
+        let entries: Vec<_> = {
+            let map = reg.read().unwrap();
+            map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        };
+        for (id, inst) in entries {
+            let guard = inst.lock().await;
+            if let (Some(upstream), Some(app_domains)) = (guard.upstream()?, guard.domains.as_ref())
+            {
+                caddy.add_app_with_domains(&id, &upstream, app_domains.patterns.clone());
+            }
+        }
+        caddy.reload(&self.runtime_dir).await
+    }
+}
+
 pub(crate) struct Api {
     pub(crate) grants: GrantStore,
     pub(crate) reg: Registry,
-    pub(crate) sessions: HashMap<String, SharedSession>,
+    pub(crate) sessions: RwLock<HashMap<String, SharedSession>>,
     pub(crate) admin: String,
-    pub(crate) services: HashMap<String, ServiceConfig>,
+    pub(crate) services: RwLock<HashMap<String, ServiceConfig>>,
     pub(crate) pending: services::PendingOperations,
     pub(crate) events: broadcast::Sender<Value>,
     pub(crate) client: reqwest::Client,
     pub(crate) tray: Arc<TrayManager>,
-    pub(crate) allowed_ui_hosts: HashSet<String>,
+    pub(crate) allowed_ui_hosts: RwLock<HashSet<String>>,
+    pub(crate) control: Option<Arc<RuntimeControl>>,
 }
 
 impl Api {
@@ -84,45 +144,61 @@ impl Api {
                 permissions: vec![],
             });
         }
-        self.sessions.iter().find_map(|(id, session)| {
+        let sessions = self.sessions.read().unwrap();
+        let found = sessions.iter().find_map(|(id, session)| {
             let session = session.lock().unwrap();
             session
                 .token
                 .as_deref()
                 .is_some_and(|tok| ct_eq(tok.as_bytes(), candidate.as_bytes()))
-                .then(|| Caller {
-                    principal: Principal::App(id),
-                    token: candidate,
-                    permissions: session.permissions.clone(),
-                })
+                .then(|| (id.clone(), session.permissions.clone()))
+        });
+        drop(sessions);
+        // Note: `Caller::app()` borrows from `self` — for dynamic sessions, we leak nothing
+        // by storing Principal::App(String). Let's keep Principal::App(String) owned!
+        found.map(|(id, permissions)| Caller {
+            principal: Principal::App(id),
+            token: candidate,
+            permissions,
         })
     }
 }
 
+pub struct RouterBundle {
+    pub local_router: axum::Router,
+    pub container_rpc_router: axum::Router,
+    pub events: broadcast::Sender<Value>,
+}
+
+#[allow(clippy::too_many_arguments)]
 pub fn router(
     reg: Registry,
     sessions: HashMap<String, SharedSession>,
     services: HashMap<String, ServiceConfig>,
     tray: Arc<TrayManager>,
     allowed_ui_hosts: HashSet<String>,
+    control: Option<Arc<RuntimeControl>>,
     dir: &Path,
     url: &str,
-) -> Result<(axum::Router, broadcast::Sender<Value>)> {
-    for (name, svc) in &services {
-        svc.validate(name, |app| reg.contains_key(app))?;
+) -> Result<RouterBundle> {
+    {
+        let map = reg.read().unwrap();
+        for (name, svc) in &services {
+            svc.validate(name, |app| map.contains_key(app))?;
+        }
     }
     let admin = token()?;
     std::fs::write(
         dir.join("client.json"),
         serde_json::to_vec(&json!({"url": url, "token": admin}))?,
     )?;
-    let events = broadcast::channel(128).0;
+    let events = broadcast::channel(256).0;
     let api = Arc::new(Api {
         grants: GrantStore::new(dir.join("clients")),
         reg,
-        sessions,
+        sessions: RwLock::new(sessions),
         admin,
-        services,
+        services: RwLock::new(services),
         pending: Default::default(),
         events: events.clone(),
         client: reqwest::Client::builder()
@@ -130,11 +206,13 @@ pub fn router(
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
         tray,
-        allowed_ui_hosts,
+        allowed_ui_hosts: RwLock::new(allowed_ui_hosts),
+        control,
     });
     tokio::spawn(remote::watch(api.grants.clone(), api.clone()));
-    Ok((
-        transport::router(api.clone()).merge(ui::router(api)),
+    Ok(RouterBundle {
+        local_router: transport::router(api.clone()).merge(ui::router(api.clone())),
+        container_rpc_router: transport::bearer_only_router(api),
         events,
-    ))
+    })
 }

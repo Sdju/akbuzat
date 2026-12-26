@@ -80,6 +80,7 @@ struct CaddyAppRoute {
 
 pub struct Caddyfile {
     api_addr: SocketAddr,
+    admin_addr: Option<SocketAddr>,
     auth_address: String,
     credential: String,
     base_domain: String,
@@ -118,6 +119,7 @@ impl Caddyfile {
         };
         Self {
             api_addr,
+            admin_addr: None,
             auth_address,
             credential,
             base_domain,
@@ -126,6 +128,11 @@ impl Caddyfile {
             ui_hosts,
             apps: Vec::new(),
         }
+    }
+
+    pub fn with_admin_addr(mut self, admin_addr: SocketAddr) -> Self {
+        self.admin_addr = Some(admin_addr);
+        self
     }
 
     pub fn add_app(&mut self, id: &str, upstream: &str) {
@@ -160,15 +167,19 @@ impl Caddyfile {
     }
 
     pub fn render(&self) -> String {
-        let mut content = String::from(
-            "{\n\
-             \x20admin off\n\
+        let admin_directive = match self.admin_addr {
+            Some(addr) => format!("admin {addr}"),
+            None => "admin off".to_owned(),
+        };
+        let mut content = format!(
+            "{{\n\
+             \x20{admin_directive}\n\
              \x20auto_https disable_redirects\n\
              \x20skip_install_trust\n\
-             \x20servers {\n\
+             \x20servers {{\n\
              \x20 strict_sni_host on\n\
-             \x20}\n\
-             }\n",
+             \x20}}\n\
+             }}\n"
         );
 
         let api_base: Vec<&str> = self
@@ -310,6 +321,31 @@ impl Caddyfile {
             .kill_on_drop(true)
             .spawn()
             .map_err(|err| caddy_not_found_err(err, &caddy_bin))
+    }
+
+    pub async fn reload(self, dir: &Path) -> Result<()> {
+        let admin_addr = self
+            .admin_addr
+            .ok_or("caddy reload requires an admin address")?;
+        let file = dir.join("Caddyfile");
+        fs::write(&file, self.render())?;
+        let caddy_bin = resolve_caddy_bin();
+        let status = Command::new(&caddy_bin)
+            .args(["reload", "--config"])
+            .arg(&file)
+            .args(["--address", &admin_addr.to_string()])
+            .env("XDG_DATA_HOME", dir)
+            .env("XDG_CONFIG_HOME", dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .status()
+            .await
+            .map_err(|err| caddy_not_found_err(err, &caddy_bin))?;
+        if !status.success() {
+            return Err(format!("caddy reload failed with {status}").into());
+        }
+        Ok(())
     }
 }
 

@@ -111,17 +111,18 @@ mod tests {
         let api = Api {
             grants: GrantStore::new(std::env::temp_dir().join(token().unwrap())),
             reg: Registry::default(),
-            sessions: HashMap::new(),
+            sessions: std::sync::RwLock::new(HashMap::new()),
             admin: "operator".into(),
             pending: Default::default(),
-            services: HashMap::new(),
+            services: std::sync::RwLock::new(HashMap::new()),
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             tray: crate::tray::TrayManager::noop(&[]),
             allowed_ui_hosts: Default::default(),
+            control: None,
         };
         let caller = Caller {
-            principal: Principal::App("demo"),
+            principal: Principal::App("demo".into()),
             token: "demo",
             permissions: vec!["clients.qr.phone".into()],
         };

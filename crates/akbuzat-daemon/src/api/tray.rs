@@ -49,7 +49,7 @@ impl Api {
 }
 
 fn resolve_tray_target<'a>(
-    caller: &Caller<'a>,
+    caller: &'a Caller<'_>,
     params: &'a Value,
 ) -> std::result::Result<&'a str, akbuzat_core::rpc::RpcError> {
     if params.get("app").is_some() {
@@ -64,13 +64,14 @@ fn verify_tray_session(
     caller: &Caller<'_>,
     app_id: &str,
 ) -> std::result::Result<Option<String>, akbuzat_core::rpc::RpcError> {
+    let sessions = api.sessions.read().unwrap();
     if caller.admin() {
-        if !api.sessions.contains_key(app_id) {
+        if !sessions.contains_key(app_id) {
             return Err(UNKNOWN_APP);
         }
         return Ok(None);
     }
-    let session = api.sessions.get(app_id).ok_or(UNKNOWN_APP)?.lock().unwrap();
+    let session = sessions.get(app_id).ok_or(UNKNOWN_APP)?.lock().unwrap();
     let Some(active) = session.token.as_deref() else {
         return Err(APP_STOPPED);
     };
@@ -102,17 +103,18 @@ mod tests {
         let api = Api {
             grants: GrantStore::new(Default::default()),
             reg: Registry::default(),
-            sessions: HashMap::from([
+            sessions: std::sync::RwLock::new(HashMap::from([
                 ("demo".into(), session.clone()),
                 ("other".into(), SharedSession::default()),
-            ]),
+            ])),
             admin: "operator".into(),
-            services: HashMap::new(),
+            services: std::sync::RwLock::new(HashMap::new()),
             pending: Default::default(),
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             tray,
             allowed_ui_hosts: Default::default(),
+            control: None,
         };
         (api, session)
     }

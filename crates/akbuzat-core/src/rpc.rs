@@ -27,6 +27,8 @@ pub const SERVICE_FAILED: RpcError = (-32010, "service failed");
 pub const HTTP_SERVICES_REQUIRE_TCP: RpcError = (-32010, "HTTP services require TCP");
 pub const DUPLICATE_OPERATION: RpcError = (-32011, "duplicate operation");
 pub const QR_TOO_LARGE: RpcError = (-32012, "invitation too large for QR");
+pub const CONFIG_INVALID: RpcError = (-32013, "invalid configuration");
+pub const RELOAD_FAILED: RpcError = (-32014, "reload failed");
 
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
@@ -41,6 +43,10 @@ pub const METHODS: &[(&str, &str)] = &[
     ("apps.get", "id"),
     ("apps.start", "id"),
     ("apps.stop", "id"),
+    ("apps.logs", "id tail?"),
+    ("apps.add", "config persist?"),
+    ("apps.remove", "id persist?"),
+    ("config.reload", ""),
     ("lifecycle.list", "app?"),
     ("lifecycle.hold", "reason ttl? app?"),
     ("lifecycle.release", "id app?"),

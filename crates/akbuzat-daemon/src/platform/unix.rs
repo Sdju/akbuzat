@@ -110,13 +110,13 @@ pub fn spawn(command: &mut Command) -> Result<(Child, Group)> {
 }
 
 impl Group {
-    pub async fn stop(self, child: &mut Child) {
+    pub async fn stop(self, child: &mut Child, grace: Duration) {
         if let Some(pid) = child.id() {
             // Signal the group before reaping its leader.
             unsafe {
                 libc::kill(-(pid as i32), libc::SIGTERM);
             }
-            if timeout(Duration::from_secs(5), child.wait()).await.is_err() {
+            if timeout(grace, child.wait()).await.is_err() {
                 unsafe {
                     libc::kill(-(pid as i32), libc::SIGKILL);
                 }

@@ -46,13 +46,14 @@ async fn check(
     {
         return StatusCode::FORBIDDEN;
     }
-    if !reg.contains_key(&id) {
+    if !reg.read().unwrap().contains_key(&id) {
         return StatusCode::NOT_FOUND;
     }
     // A cancelled browser request must not interrupt a transition halfway.
     tokio::spawn(async move {
-        let mut app = reg[&id].lock().await;
-        match app.ensure(is_direct_navigation(&headers)).await {
+        match crate::runtime::process::ensure_with_deps(&reg, &id, is_direct_navigation(&headers))
+            .await
+        {
             Ok(true) => StatusCode::NO_CONTENT,
             Ok(false) => StatusCode::FORBIDDEN,
             Err(e) => {

@@ -2,7 +2,9 @@ import {
   AkbuzatRpcError,
   type AkbuzatEvent,
   type ApiSchemaResponse,
+  type AppLogsResponse,
   type AppStatus,
+  type ConfigReloadResult,
   type JsonRpcResponse,
   type LeaseInfo,
   type OperatorSession,
@@ -76,6 +78,34 @@ export async function startApp(id: string): Promise<AppStatus> {
 
 export async function stopApp(id: string): Promise<AppStatus> {
   return await callOperatorRpc<AppStatus>("apps.stop", { id });
+}
+
+export async function fetchAppLogs(id: string, tail = 200): Promise<AppLogsResponse> {
+  return await callOperatorRpc<AppLogsResponse>("apps.logs", { id, tail });
+}
+
+export async function addApp(
+  config: Record<string, unknown>,
+  persist = true,
+): Promise<{ id: string; added: boolean; persisted: boolean }> {
+  return await callOperatorRpc<{ id: string; added: boolean; persisted: boolean }>("apps.add", {
+    config,
+    persist,
+  });
+}
+
+export async function removeApp(
+  id: string,
+  persist = true,
+): Promise<{ id: string; removed: boolean; persisted: boolean }> {
+  return await callOperatorRpc<{ id: string; removed: boolean; persisted: boolean }>(
+    "apps.remove",
+    { id, persist },
+  );
+}
+
+export async function reloadConfig(): Promise<ConfigReloadResult> {
+  return await callOperatorRpc<ConfigReloadResult>("config.reload", {});
 }
 
 export async function holdAppLease(

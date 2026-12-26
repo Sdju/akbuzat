@@ -6,18 +6,19 @@ use akbuzat_core::{
     tray::TraySpec,
     Result,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    pub apps: Vec<AppConfig>,
     #[serde(default)]
+    pub apps: Vec<AppConfig>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
     pub services: HashMap<String, ServiceConfig>,
     #[serde(default)]
     pub tray: TrayConfig,
@@ -25,20 +26,20 @@ pub struct Config {
     pub domains: DomainsConfig,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DomainsConfig {
     #[serde(default = "default_base_domain")]
     pub base: String,
     #[serde(default = "default_https_port")]
     pub port: u16,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub api: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub api_aliases: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ui_aliases: Vec<String>,
 }
 
@@ -84,7 +85,7 @@ impl ResolvedDomains {
     }
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TrayConfig {
     #[serde(default = "default_true")]
@@ -104,6 +105,75 @@ fn default_true() -> bool {
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         Ok(toml::from_str(&fs::read_to_string(path)?)?)
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        let rendered = toml::to_string_pretty(self)?;
+        let tmp = path.with_extension("toml.tmp");
+        fs::write(&tmp, rendered)?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// Validates all apps, runtime definitions, dependency graph, services, and domains.
+    pub fn validate(&self) -> Result<ResolvedDomains> {
+        let mut seen = HashSet::new();
+        for app in &self.apps {
+            if !akbuzat_core::id::is_valid_app_id(&app.id) {
+                return Err(format!("invalid app id '{}'", app.id).into());
+            }
+            if !seen.insert(app.id.as_str()) {
+                return Err(format!("duplicate app id '{}'", app.id).into());
+            }
+            app.validate()?;
+        }
+        // Validate depends_on references and check for cycles.
+        let by_id: HashMap<&str, &AppConfig> =
+            self.apps.iter().map(|a| (a.id.as_str(), a)).collect();
+        for app in &self.apps {
+            for dep in &app.depends_on {
+                if dep == &app.id {
+                    return Err(format!("app '{}' cannot depend on itself", app.id).into());
+                }
+                if !by_id.contains_key(dep.as_str()) {
+                    return Err(format!("app '{}' depends on unknown app '{dep}'", app.id).into());
+                }
+            }
+        }
+        let mut state: HashMap<&str, u8> = HashMap::new(); // 0=unvisited, 1=visiting, 2=done
+        fn dfs<'a>(
+            id: &'a str,
+            by_id: &HashMap<&'a str, &'a AppConfig>,
+            state: &mut HashMap<&'a str, u8>,
+        ) -> Result<()> {
+            state.insert(id, 1);
+            if let Some(app) = by_id.get(id) {
+                for dep in &app.depends_on {
+                    match state.get(dep.as_str()).copied().unwrap_or(0) {
+                        1 => {
+                            return Err(format!(
+                                "dependency cycle detected involving '{id}' -> '{dep}'"
+                            )
+                            .into())
+                        }
+                        0 => dfs(dep.as_str(), by_id, state)?,
+                        _ => {}
+                    }
+                }
+            }
+            state.insert(id, 2);
+            Ok(())
+        }
+        for app in &self.apps {
+            if state.get(app.id.as_str()).copied().unwrap_or(0) == 0 {
+                dfs(&app.id, &by_id, &mut state)?;
+            }
+        }
+        let domains = self.resolve_domains()?;
+        for (name, svc) in &self.services {
+            svc.validate(name, |app| by_id.contains_key(app))?;
+        }
+        Ok(domains)
     }
 
     /// Validates and resolves global `[domains]` and per-app `domain` / `aliases` / `wildcard` settings.
@@ -156,6 +226,16 @@ impl Config {
 
         let mut apps = HashMap::new();
         for app in &self.apps {
+            if app.resolved_transport() == Transport::None {
+                if app.domain.is_some() || !app.aliases.is_empty() || app.wildcard {
+                    return Err(format!(
+                        "app '{}' has transport = \"none\" and cannot configure HTTP domains",
+                        app.id
+                    )
+                    .into());
+                }
+                continue;
+            }
             let primary = match &app.domain {
                 Some(raw) => DomainPattern::parse(raw)
                     .map_err(|err| format!("invalid domain for app '{}': {err}", app.id))?,
@@ -231,63 +311,361 @@ impl Config {
     }
 }
 
-#[derive(Deserialize)]
+fn default_cwd() -> PathBuf {
+    PathBuf::from(".")
+}
+
+fn default_grace_seconds() -> u32 {
+    5
+}
+
+fn default_ready_path() -> String {
+    "/healthz".to_owned()
+}
+
+fn default_start_timeout_seconds() -> u64 {
+    20
+}
+
+fn default_stop_timeout_seconds() -> u64 {
+    5
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppRuntime {
+    #[default]
+    Process,
+    Docker,
+    Podman,
+    Compose,
+}
+
+impl AppRuntime {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Process => "process",
+            Self::Docker => "docker",
+            Self::Podman => "podman",
+            Self::Compose => "compose",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReadyCheck {
+    #[default]
+    Http,
+    Tcp,
+    None,
+}
+
+impl ReadyCheck {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Http => "http",
+            Self::Tcp => "tcp",
+            Self::None => "none",
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PullPolicy {
+    #[default]
+    Missing,
+    Always,
+    Never,
+}
+
+impl PullPolicy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::Always => "always",
+            Self::Never => "never",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContainerConfig {
+    pub image: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub volumes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ports: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<String>,
+    #[serde(default)]
+    pub pull: PullPolicy,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extra_args: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub api_access: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComposeConfig {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub profiles: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub build: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub api_access: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AppConfig {
     pub id: String,
+    #[serde(default)]
+    pub runtime: AppRuntime,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub argv: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permissions: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transport: Option<Transport>,
+    #[serde(default = "default_cwd")]
     pub cwd: PathBuf,
+    #[serde(default = "default_lifetime")]
     pub lifetime: Lifetime,
+    #[serde(default = "default_grace_seconds")]
     pub grace_seconds: u32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_check: Option<ReadyCheck>,
+    #[serde(default = "default_ready_path")]
+    pub ready_path: String,
+    #[serde(default = "default_start_timeout_seconds")]
+    pub start_timeout_seconds: u64,
+    #[serde(default = "default_stop_timeout_seconds")]
+    pub stop_timeout_seconds: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub container: Option<ContainerConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compose: Option<ComposeConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TraySpec>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub aliases: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_false")]
     pub wildcard: bool,
+}
+
+fn default_lifetime() -> Lifetime {
+    Lifetime::Manual
 }
 
 impl AppConfig {
     pub fn resolved_transport(&self) -> Transport {
-        self.transport.unwrap_or_else(|| {
-            if self.argv.iter().any(|arg| arg.contains("{socket}")) {
-                Transport::Unix
-            } else {
-                Transport::Tcp
+        self.transport.unwrap_or_else(|| match self.runtime {
+            AppRuntime::Process => {
+                if self.argv.iter().any(|arg| arg.contains("{socket}")) {
+                    Transport::Unix
+                } else {
+                    Transport::Tcp
+                }
+            }
+            AppRuntime::Docker | AppRuntime::Podman => {
+                if self.container.as_ref().and_then(|c| c.port).is_some() {
+                    Transport::Tcp
+                } else {
+                    Transport::None
+                }
+            }
+            AppRuntime::Compose => {
+                if self.compose.as_ref().and_then(|c| c.port).is_some() {
+                    Transport::Tcp
+                } else {
+                    Transport::None
+                }
             }
         })
     }
+
+    pub fn resolved_ready_check(&self) -> ReadyCheck {
+        self.ready_check
+            .unwrap_or_else(|| match self.resolved_transport() {
+                Transport::None => ReadyCheck::None,
+                Transport::Tcp | Transport::Unix => ReadyCheck::Http,
+            })
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if self.grace_seconds == 0 {
+            return Err(format!("app '{}': grace_seconds must be > 0", self.id).into());
+        }
+        if self.start_timeout_seconds == 0 {
+            return Err(format!("app '{}': start_timeout_seconds must be > 0", self.id).into());
+        }
+        if self.stop_timeout_seconds == 0 {
+            return Err(format!("app '{}': stop_timeout_seconds must be > 0", self.id).into());
+        }
+        if !self.ready_path.starts_with('/') {
+            return Err(format!("app '{}': ready_path must start with '/'", self.id).into());
+        }
+        if let Some(spec) = &self.tray {
+            spec.validate()
+                .map_err(|err| format!("invalid tray config for '{}': {err}", self.id))?;
+        }
+        let transport = self.resolved_transport();
+        let ready = self.resolved_ready_check();
+        if transport == Transport::None && ready != ReadyCheck::None {
+            return Err(format!(
+                "app '{}': transport = \"none\" requires ready_check = \"none\"",
+                self.id
+            )
+            .into());
+        }
+        match self.runtime {
+            AppRuntime::Process => {
+                if self.argv.is_empty() {
+                    return Err(format!(
+                        "app '{}': process runtime requires non-empty argv",
+                        self.id
+                    )
+                    .into());
+                }
+            }
+            AppRuntime::Docker | AppRuntime::Podman => {
+                let container = self.container.as_ref().ok_or_else(|| {
+                    format!(
+                        "app '{}': {} runtime requires [apps.container] configuration",
+                        self.id,
+                        self.runtime.as_str()
+                    )
+                })?;
+                if container.image.trim().is_empty() {
+                    return Err(
+                        format!("app '{}': container.image cannot be empty", self.id).into(),
+                    );
+                }
+                if transport == Transport::Unix {
+                    return Err(format!(
+                        "app '{}': container runtime does not support unix transport (use tcp or none)",
+                        self.id
+                    )
+                    .into());
+                }
+                if transport == Transport::Tcp && container.port.is_none() {
+                    return Err(format!(
+                        "app '{}': container with tcp transport requires container.port",
+                        self.id
+                    )
+                    .into());
+                }
+            }
+            AppRuntime::Compose => {
+                let compose = self.compose.as_ref().ok_or_else(|| {
+                    format!(
+                        "app '{}': compose runtime requires [apps.compose] configuration",
+                        self.id
+                    )
+                })?;
+                if let Some(engine) = &compose.engine {
+                    if engine != "docker" && engine != "podman" {
+                        return Err(format!(
+                            "app '{}': compose.engine must be 'docker' or 'podman'",
+                            self.id
+                        )
+                        .into());
+                    }
+                }
+                if transport == Transport::Unix {
+                    return Err(format!(
+                        "app '{}': compose runtime does not support unix transport (use tcp or none)",
+                        self.id
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn needs_container_api_bridge(&self) -> bool {
+        match self.runtime {
+            AppRuntime::Docker | AppRuntime::Podman => {
+                self.container.as_ref().is_some_and(|c| c.api_access)
+            }
+            AppRuntime::Compose => self.compose.as_ref().is_some_and(|c| c.api_access),
+            AppRuntime::Process => false,
+        }
+    }
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Lifetime {
     Tabs,
     Manual,
 }
 
-#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+impl Lifetime {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tabs => "tabs",
+            Self::Manual => "manual",
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, Default, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Transport {
     #[default]
     Tcp,
     Unix,
+    None,
 }
 
-#[derive(Deserialize)]
+impl Transport {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tcp => "tcp",
+            Self::Unix => "unix",
+            Self::None => "none",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServiceConfig {
     pub methods: Vec<String>,
     #[serde(flatten)]
     pub backend: ServiceBackend,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "transport", rename_all = "lowercase")]
 pub enum ServiceBackend {
     Stdio { argv: Vec<String> },
@@ -476,5 +854,101 @@ mod tests {
             "#,
         );
         assert!(exact_and_wild.resolve_domains().is_ok());
+    }
+
+    #[test]
+    fn validates_container_compose_none_transport_and_depends_on() {
+        let valid = parse_config(
+            r#"
+            [[apps]]
+            id = "postgres"
+            runtime = "docker"
+            lifetime = "manual"
+            grace_seconds = 5
+            start_timeout_seconds = 60
+            stop_timeout_seconds = 15
+
+            [apps.env]
+            POSTGRES_PASSWORD = "secret"
+
+            [apps.container]
+            image = "postgres:16-alpine"
+            volumes = ["./pgdata:/var/lib/postgresql/data"]
+
+            [[apps]]
+            id = "web"
+            runtime = "docker"
+            lifetime = "tabs"
+            grace_seconds = 10
+            ready_check = "http"
+            ready_path = "/api/health"
+            depends_on = ["postgres"]
+
+            [apps.container]
+            image = "grafana/grafana:latest"
+            port = 3000
+            api_access = true
+
+            [[apps]]
+            id = "stack"
+            runtime = "compose"
+            lifetime = "manual"
+            grace_seconds = 5
+            ready_check = "tcp"
+
+            [apps.compose]
+            files = ["docker-compose.yml"]
+            port = 8080
+            "#,
+        );
+        let domains = valid.validate().unwrap();
+        assert!(!domains.apps.contains_key("postgres"));
+        assert!(domains.apps.contains_key("web"));
+        assert!(domains.apps.contains_key("stack"));
+        assert_eq!(valid.apps[0].resolved_transport(), Transport::None);
+        assert_eq!(valid.apps[0].resolved_ready_check(), ReadyCheck::None);
+        assert_eq!(valid.apps[1].resolved_transport(), Transport::Tcp);
+        assert_eq!(valid.apps[1].resolved_ready_check(), ReadyCheck::Http);
+
+        // Dependency cycle is rejected
+        let cycle = parse_config(
+            r#"
+            [[apps]]
+            id = "a"
+            argv = ["node", "a.mjs", "{port}"]
+            depends_on = ["b"]
+
+            [[apps]]
+            id = "b"
+            argv = ["node", "b.mjs", "{port}"]
+            depends_on = ["a"]
+            "#,
+        );
+        assert!(cycle.validate().is_err());
+
+        // Unknown dependency is rejected
+        let missing_dep = parse_config(
+            r#"
+            [[apps]]
+            id = "a"
+            argv = ["node", "a.mjs", "{port}"]
+            depends_on = ["nonexistent"]
+            "#,
+        );
+        assert!(missing_dep.validate().is_err());
+
+        // transport = "none" with domain is rejected
+        let bad_domain = parse_config(
+            r#"
+            [[apps]]
+            id = "bg"
+            runtime = "docker"
+            domain = "bg.local"
+
+            [apps.container]
+            image = "redis:alpine"
+            "#,
+        );
+        assert!(bad_domain.validate().is_err());
     }
 }

@@ -6,9 +6,12 @@ import {
   type AppStatus,
 } from "@akbuzat/core/modules/protocol/index.ts";
 import {
+  addApp,
   holdAppLease,
   listAppsWithStatus,
   releaseAppLease,
+  reloadConfig,
+  removeApp,
   renewAppLease,
   startApp,
   stopApp,
@@ -22,13 +25,18 @@ import { UiMessage } from "../ui/UiMessage/index.ts";
 import { UiSpinner } from "../ui/UiSpinner/index.ts";
 import { useCommands } from "../ui/commands/index.ts";
 import { AppIcon } from "../ui/icons/index.ts";
+import AddAppForm from "./AddAppForm.vue";
 import AppCard from "./AppCard.vue";
 
 const apps = ref<AppStatus[]>([]);
 const loading = ref(true);
 const refreshing = ref(false);
+const reloading = ref(false);
+const adding = ref(false);
+const showAddForm = ref(false);
 const busyId = ref<string | null>(null);
 const error = ref("");
+const notice = ref("");
 let pollTimer: ReturnType<typeof setInterval> | undefined;
 
 const commands = useCommands();
@@ -56,6 +64,37 @@ async function refresh(silent = false) {
   }
 }
 
+async function handleReload() {
+  reloading.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    const res = await reloadConfig();
+    notice.value = `Конфиг перезагружен (+${res.added.length}, ~${res.updated.length}, -${res.removed.length}).`;
+    await refresh(true);
+  } catch (err) {
+    error.value = formatErr(err);
+  } finally {
+    reloading.value = false;
+  }
+}
+
+async function handleAdd(payload: { id: string; config: Record<string, unknown> }) {
+  adding.value = true;
+  error.value = "";
+  notice.value = "";
+  try {
+    await addApp(payload.config, true);
+    showAddForm.value = false;
+    notice.value = `Приложение «${payload.id}» добавлено и сохранено в akbuzat.toml.`;
+    await refresh(true);
+  } catch (err) {
+    error.value = formatErr(err);
+  } finally {
+    adding.value = false;
+  }
+}
+
 async function handleStart(id: string) {
   busyId.value = id;
   error.value = "";
@@ -74,6 +113,21 @@ async function handleStop(id: string) {
   error.value = "";
   try {
     await stopApp(id);
+    await refresh(true);
+  } catch (err) {
+    error.value = formatErr(err);
+  } finally {
+    busyId.value = null;
+  }
+}
+
+async function handleRemove(id: string) {
+  busyId.value = `remove:${id}`;
+  error.value = "";
+  notice.value = "";
+  try {
+    await removeApp(id, true);
+    notice.value = `Приложение «${id}» удалено.`;
     await refresh(true);
   } catch (err) {
     error.value = formatErr(err);
@@ -141,17 +195,34 @@ onBeforeUnmount(() => {
   <section class="panel-stack">
     <UiInline justify="between" wrap>
       <div>
-        <UiHeading as="h1" size="lg">Приложения и удержания</UiHeading>
+        <UiHeading as="h1" size="lg">Приложения и контейнеры</UiHeading>
         <UiHint>
-          Экземпляры из <code>akbuzat.toml</code>, постоянные HTTPS-адреса и активные
-          lifecycle-удержания.
+          Процессы, Docker/Podman-контейнеры и Compose-стеки из <code>akbuzat.toml</code>,
+          живые логи и динамическое управление без перезапуска демона.
         </UiHint>
       </div>
-      <UiButton size="sm" :busy="refreshing" @click="refresh()">
-        <AppIcon name="refresh-cw" />
-        <span>Обновить</span>
-      </UiButton>
+      <UiInline :gap="2" wrap>
+        <UiButton size="sm" appearance="solid" tone="accent" @click="showAddForm = !showAddForm">
+          <AppIcon :name="showAddForm ? 'x' : 'plus'" />
+          <span>{{ showAddForm ? "Закрыть" : "Добавить" }}</span>
+        </UiButton>
+        <UiButton size="sm" :busy="reloading" @click="handleReload">
+          <AppIcon name="refresh-cw" />
+          <span>Перезагрузить конфиг</span>
+        </UiButton>
+        <UiButton size="sm" appearance="quiet" :busy="refreshing" @click="refresh()">
+          <AppIcon name="refresh-cw" />
+          <span>Обновить</span>
+        </UiButton>
+      </UiInline>
     </UiInline>
+
+    <AddAppForm
+      v-if="showAddForm"
+      :busy="adding"
+      @cancel="showAddForm = false"
+      @submit="handleAdd"
+    />
 
     <div v-if="!loading && apps.length" class="stats-grid">
       <div class="stat-tile">
@@ -170,13 +241,14 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <UiMessage v-if="notice" tone="info">{{ notice }}</UiMessage>
     <UiMessage v-if="error" tone="danger">{{ error }}</UiMessage>
     <UiSpinner v-if="loading" label="Загрузка приложений…" />
 
     <UiCard v-else-if="!apps.length">
       <UiHint>
-        В конфигурации <code>akbuzat.toml</code> нет зарегистрированных приложений. Добавьте секцию
-        <code>[[apps]]</code> и перезапустите демон.
+        В конфигурации <code>akbuzat.toml</code> нет зарегистрированных приложений. Нажмите
+        «Добавить» выше или добавьте секцию <code>[[apps]]</code>.
       </UiHint>
     </UiCard>
 
@@ -188,6 +260,7 @@ onBeforeUnmount(() => {
         :busy-id="busyId"
         @start="handleStart"
         @stop="handleStop"
+        @remove="handleRemove"
         @hold="handleHold"
         @renew="handleRenew"
         @release="handleRelease"

@@ -12,6 +12,7 @@ import { UiHint } from "../ui/UiHint/index.ts";
 import { UiInline } from "../ui/UiInline/index.ts";
 import { UiStatusDot } from "../ui/UiStatusDot/index.ts";
 import { AppIcon } from "../ui/icons/index.ts";
+import AppLogsDrawer from "./AppLogsDrawer.vue";
 
 const TTL_PRESETS = [
   { label: "1 мин", sec: "60" },
@@ -28,17 +29,20 @@ const props = defineProps<{
 const emit = defineEmits<{
   start: [id: string];
   stop: [id: string];
+  remove: [id: string];
   hold: [payload: { appId: string; reason: string; ttl: number }];
   renew: [payload: { appId: string; leaseId: string }];
   release: [payload: { appId: string; leaseId: string }];
 }>();
 
 const showHoldForm = ref(false);
+const showLogs = ref(false);
 const holdReason = ref("Операторское удержание");
 const holdTtl = ref("300");
 const copiedUrl = ref(false);
 
 const primaryUrl = computed<string | null>(() => {
+  if (props.app.transport === "none") return null;
   if (props.app.url !== undefined) return props.app.url;
   return `https://${props.app.id}.ak.localhost:8443/`;
 });
@@ -52,6 +56,11 @@ const extraDomains = computed<string[]>(() => {
   } catch {
     return list;
   }
+});
+
+const runtimeLabel = computed(() => {
+  const rt = props.app.runtime ?? "process";
+  return props.app.image ? `${rt}: ${props.app.image}` : rt;
 });
 
 function leaseProgress(remainingMs: number, ttlSec: number): number {
@@ -78,6 +87,12 @@ function submitHold() {
   });
   showHoldForm.value = false;
 }
+
+function confirmRemove() {
+  if (window.confirm(`Удалить приложение «${props.app.id}» из конфигурации и остановить его?`)) {
+    emit("remove", props.app.id);
+  }
+}
 </script>
 
 <template>
@@ -90,6 +105,8 @@ function submitHold() {
           <UiBadge :tone="app.running ? 'success' : 'neutral'">
             {{ app.running ? "Запущено" : "Остановлено" }}
           </UiBadge>
+          <UiBadge tone="neutral">{{ runtimeLabel }}</UiBadge>
+          <UiBadge v-if="app.transport === 'none'" tone="neutral">фоновый</UiBadge>
         </UiInline>
         <div v-if="primaryUrl" class="app-url-row">
           <a
@@ -110,9 +127,12 @@ function submitHold() {
             <AppIcon :name="copiedUrl ? 'check' : 'copy'" />
           </button>
         </div>
-        <div v-if="extraDomains.length" class="app-domains-row">
+        <div v-if="extraDomains.length || app.dependsOn?.length" class="app-domains-row">
           <UiBadge v-for="pattern in extraDomains" :key="pattern" tone="neutral">
             {{ pattern }}
+          </UiBadge>
+          <UiBadge v-for="dep in app.dependsOn ?? []" :key="`dep:${dep}`" tone="neutral">
+            depends_on: {{ dep }}
           </UiBadge>
         </div>
       </div>
@@ -127,6 +147,10 @@ function submitHold() {
         >
           <AppIcon name="external-link" />
           <span>Открыть</span>
+        </UiButton>
+        <UiButton size="sm" appearance="quiet" @click="showLogs = !showLogs">
+          <AppIcon name="terminal" />
+          <span>{{ showLogs ? "Скрыть логи" : "Логи" }}</span>
         </UiButton>
         <UiButton
           v-if="!app.running"
@@ -152,8 +176,20 @@ function submitHold() {
           <AppIcon name="square" />
           <span>Остановить</span>
         </UiButton>
+        <UiButton
+          size="sm"
+          appearance="quiet"
+          tone="danger"
+          :busy="busyId === `remove:${app.id}`"
+          title="Удалить приложение"
+          @click="confirmRemove"
+        >
+          <AppIcon name="trash-2" />
+        </UiButton>
       </UiInline>
     </div>
+
+    <AppLogsDrawer v-if="showLogs" :app-id="app.id" />
 
     <div class="leases-section">
       <UiInline justify="between" wrap>

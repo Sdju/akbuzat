@@ -43,8 +43,8 @@ impl Drop for CallGuard {
 
 impl Api {
     pub(crate) fn services_list(&self, caller: &Caller<'_>) -> Reply {
-        Ok(json!(self
-            .services
+        let services = self.services.read().unwrap();
+        Ok(json!(services
             .iter()
             .flat_map(|(name, svc)| svc.methods.iter().map(move |m| format!("{name}.{m}")))
             .filter(|m| caller.allows(&service_scope(m)))
@@ -104,24 +104,34 @@ impl Api {
             return Err(PERMISSION_DENIED);
         }
         let (name, op) = method.split_once('.').ok_or(INVALID_PARAMS)?;
-        let svc = self
-            .services
-            .get(name)
-            .filter(|s| s.methods.iter().any(|m| m == op))
-            .ok_or(SERVICE_METHOD_NOT_FOUND)?;
+        let backend = {
+            let services = self.services.read().unwrap();
+            let svc = services
+                .get(name)
+                .filter(|s| s.methods.iter().any(|m| m == op))
+                .ok_or(SERVICE_METHOD_NOT_FOUND)?;
+            svc.backend.clone()
+        };
         let args = params.get("params").cloned().unwrap_or(json!({}));
         if !args.is_object() {
             return Err(INVALID_PARAMS);
         }
         let request = json!({"jsonrpc": "2.0", "id": 1, "method": op, "params": args});
-        let response = match &svc.backend {
+        let response = match &backend {
             ServiceBackend::Stdio { argv } => {
                 self.execute_service(caller, params, call_stdio(argv, request))
                     .await?
             }
             ServiceBackend::Http { app, path } => {
                 let (url, credential, _guard) = {
-                    let mut instance = self.reg[app].lock().await;
+                    let entry = self
+                        .reg
+                        .read()
+                        .unwrap()
+                        .get(app)
+                        .cloned()
+                        .ok_or(SERVICE_FAILED)?;
+                    let mut instance = entry.lock().await;
                     let base = instance
                         .endpoint_for_service
                         .clone()
@@ -130,7 +140,11 @@ impl Api {
                         if caller.remote() && !caller.allows(&app_start_scope(app)) {
                             return Err(PERMISSION_DENIED);
                         }
-                        instance.ensure(true).await.map_err(|_| SERVICE_FAILED)?;
+                        drop(instance);
+                        crate::runtime::process::ensure_with_deps(&self.reg, app, true)
+                            .await
+                            .map_err(|_| SERVICE_FAILED)?;
+                        instance = entry.lock().await;
                         instance.background();
                     }
                     let session = instance.session.clone();
@@ -213,18 +227,19 @@ mod tests {
         let api = Api {
             grants: GrantStore::new(Default::default()),
             reg: Registry::default(),
-            sessions: HashMap::new(),
+            sessions: std::sync::RwLock::new(HashMap::new()),
             admin: "operator".into(),
             pending: Default::default(),
-            services: HashMap::new(),
+            services: std::sync::RwLock::new(HashMap::new()),
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             tray: crate::tray::TrayManager::noop(&[]),
             allowed_ui_hosts: Default::default(),
+            control: None,
         };
         let caller = api.identify("operator").unwrap();
         let other = Caller {
-            principal: Principal::App("demo"),
+            principal: Principal::App("demo".into()),
             token: "app",
             permissions: vec![],
         };

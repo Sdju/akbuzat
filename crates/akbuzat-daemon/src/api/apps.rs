@@ -1,22 +1,35 @@
-//! RPC handlers for `apps.*` and `lifecycle.*` methods.
+//! RPC handlers for `apps.*`, `config.reload`, and `lifecycle.*` methods.
 
-use crate::api::{Api, Caller};
+use crate::{
+    api::{Api, Caller},
+    config::{AppConfig, Config},
+    runtime::{
+        endpoint::Endpoint,
+        process::{ensure_with_deps, Instance},
+    },
+};
 use akbuzat_core::{
     crypto::ct_eq,
     permissions::{app_get_scope, app_method_scope, APPS_LIST, LIFECYCLE_HOLD},
-    rpc::{required_string, Reply, INVALID_PARAMS, PERMISSION_DENIED, START_FAILED, UNKNOWN_APP},
+    rpc::{
+        required_string, Reply, CONFIG_INVALID, INTERNAL_ERROR, INVALID_PARAMS, PERMISSION_DENIED,
+        RELOAD_FAILED, START_FAILED, UNKNOWN_APP,
+    },
 };
 use serde_json::{json, Value};
+use std::sync::Arc;
+use tokio::sync::Mutex;
 
 impl Api {
     pub(crate) fn apps_list(&self, caller: &Caller<'_>) -> Reply {
         if !caller.remote() && !caller.allows(APPS_LIST) {
             return Err(PERMISSION_DENIED);
         }
-        let mut ids = self
-            .reg
+        let map = self.reg.read().unwrap();
+        let mut ids = map
             .keys()
             .filter(|id| !caller.remote() || caller.allows(&app_get_scope(id)))
+            .cloned()
             .collect::<Vec<_>>();
         ids.sort();
         Ok(json!(ids))
@@ -36,10 +49,23 @@ impl Api {
         } else if !(caller.admin() || (method == "apps.get" && caller.app() == Some(id))) {
             return Err(PERMISSION_DENIED);
         }
-        let mut app = self.reg.get(id).ok_or(UNKNOWN_APP)?.lock().await;
-        if method == "apps.start" && !app.running() {
-            app.ensure(true).await.map_err(|_| START_FAILED)?;
+        let instance = self
+            .reg
+            .read()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or(UNKNOWN_APP)?;
+
+        if method == "apps.start" {
+            let already_running = instance.lock().await.running();
+            if !already_running {
+                ensure_with_deps(&self.reg, id, true)
+                    .await
+                    .map_err(|_| START_FAILED)?;
+            }
         }
+        let mut app = instance.lock().await;
         if method == "apps.stop" {
             app.stop().await;
         }
@@ -49,9 +75,245 @@ impl Api {
         Ok(json!({
             "id": id,
             "running": app.running(),
-            "url": app.domains.primary_url("/"),
-            "domains": app.domains.pattern_strings(),
+            "runtime": app.app.runtime.as_str(),
+            "transport": app.app.resolved_transport().as_str(),
+            "lifetime": app.app.lifetime.as_str(),
+            "graceSeconds": app.app.grace_seconds,
+            "readyCheck": app.app.resolved_ready_check().as_str(),
+            "readyPath": app.app.ready_path,
+            "startTimeoutSeconds": app.app.start_timeout_seconds,
+            "stopTimeoutSeconds": app.app.stop_timeout_seconds,
+            "dependsOn": app.app.depends_on,
+            "image": app.app.container.as_ref().map(|c| c.image.as_str()),
+            "composeFiles": app.app.compose.as_ref().map(|c| &c.files),
+            "url": app.domains.as_ref().and_then(|d| d.primary_url("/")),
+            "domains": app.domains.as_ref().map(|d| d.pattern_strings()).unwrap_or_default(),
             "leases": app.session.lock().unwrap().list(),
+        }))
+    }
+
+    pub(crate) async fn apps_logs(&self, caller: &Caller<'_>, params: &Value) -> Reply {
+        if !caller.admin() {
+            return Err(PERMISSION_DENIED);
+        }
+        let id = required_string(params, "id")?;
+        let tail = match params.get("tail") {
+            None => 200usize,
+            Some(v) => v.as_u64().ok_or(INVALID_PARAMS)?.min(2000) as usize,
+        };
+        let instance = self
+            .reg
+            .read()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or(UNKNOWN_APP)?;
+        let lines = instance.lock().await.logs.tail(tail);
+        Ok(json!({
+            "id": id,
+            "lines": lines,
+        }))
+    }
+
+    pub(crate) async fn apps_add(&self, caller: &Caller<'_>, params: &Value) -> Reply {
+        if !caller.admin() {
+            return Err(PERMISSION_DENIED);
+        }
+        let control = self.control.as_ref().ok_or(INTERNAL_ERROR)?;
+        let app_cfg: AppConfig =
+            serde_json::from_value(params.get("config").cloned().ok_or(INVALID_PARAMS)?)
+                .map_err(|_| INVALID_PARAMS)?;
+        let persist = params
+            .get("persist")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+
+        let mut next_config = control.config.read().unwrap().clone();
+        if next_config.apps.iter().any(|a| a.id == app_cfg.id) {
+            return Err(CONFIG_INVALID);
+        }
+        next_config.apps.push(app_cfg.clone());
+        let next_domains = next_config.validate().map_err(|_| CONFIG_INVALID)?;
+
+        let app_domains = next_domains.apps.get(&app_cfg.id).cloned();
+        let endpoint = Endpoint::new_for_app(&app_cfg, &control.runtime_dir, control.next_index())
+            .map_err(|_| CONFIG_INVALID)?;
+
+        let mut instance = Instance::new(app_cfg.clone(), endpoint, app_domains);
+        instance.api_url = control.api_url.clone();
+        instance.container_api_bridge_port = control.container_api_bridge_port;
+        instance.runtime_tag = control.runtime_tag.clone();
+        instance.tray = Some(self.tray.clone());
+        instance.events = Some(self.events.clone());
+
+        let session = instance.session.clone();
+        let id = app_cfg.id.clone();
+
+        if persist {
+            next_config
+                .save(&control.config_path)
+                .map_err(|_| RELOAD_FAILED)?;
+        }
+
+        self.sessions.write().unwrap().insert(id.clone(), session);
+        self.reg
+            .write()
+            .unwrap()
+            .insert(id.clone(), Arc::new(Mutex::new(instance)));
+        *control.domains.write().unwrap() = next_domains.clone();
+        *self.allowed_ui_hosts.write().unwrap() = next_domains.allowed_ui_hosts();
+        *control.config.write().unwrap() = next_config;
+        self.tray
+            .register_app(id.clone(), app_cfg.cwd.clone(), app_cfg.tray.clone());
+
+        if let Err(err) = control.reload_caddy(&self.reg).await {
+            eprintln!("caddy reload after apps.add({id}) failed: {err}");
+            return Err(RELOAD_FAILED);
+        }
+
+        Ok(json!({
+            "id": id,
+            "added": true,
+            "persisted": persist,
+        }))
+    }
+
+    pub(crate) async fn apps_remove(&self, caller: &Caller<'_>, params: &Value) -> Reply {
+        if !caller.admin() {
+            return Err(PERMISSION_DENIED);
+        }
+        let control = self.control.as_ref().ok_or(INTERNAL_ERROR)?;
+        let id = required_string(params, "id")?;
+        let persist = params
+            .get("persist")
+            .and_then(Value::as_bool)
+            .unwrap_or(true);
+
+        let mut next_config = control.config.read().unwrap().clone();
+        let before = next_config.apps.len();
+        next_config.apps.retain(|a| a.id != id);
+        if next_config.apps.len() == before {
+            return Err(UNKNOWN_APP);
+        }
+        let next_domains = next_config.validate().map_err(|_| CONFIG_INVALID)?;
+
+        if persist {
+            next_config
+                .save(&control.config_path)
+                .map_err(|_| RELOAD_FAILED)?;
+        }
+
+        let removed = self.reg.write().unwrap().remove(id);
+        self.sessions.write().unwrap().remove(id);
+        if let Some(inst) = removed {
+            inst.lock().await.stop().await;
+        }
+        self.tray.unregister_app(id);
+        *control.domains.write().unwrap() = next_domains.clone();
+        *self.allowed_ui_hosts.write().unwrap() = next_domains.allowed_ui_hosts();
+        *control.config.write().unwrap() = next_config;
+
+        if let Err(err) = control.reload_caddy(&self.reg).await {
+            eprintln!("caddy reload after apps.remove({id}) failed: {err}");
+            return Err(RELOAD_FAILED);
+        }
+
+        Ok(json!({
+            "id": id,
+            "removed": true,
+            "persisted": persist,
+        }))
+    }
+
+    pub(crate) async fn config_reload(&self, caller: &Caller<'_>) -> Reply {
+        if !caller.admin() {
+            return Err(PERMISSION_DENIED);
+        }
+        let control = self.control.as_ref().ok_or(INTERNAL_ERROR)?;
+        let next_config = Config::load(&control.config_path).map_err(|_| CONFIG_INVALID)?;
+        let next_domains = next_config.validate().map_err(|_| CONFIG_INVALID)?;
+
+        let old_ids: Vec<String> = self.reg.read().unwrap().keys().cloned().collect();
+        let new_ids: std::collections::HashSet<&str> =
+            next_config.apps.iter().map(|a| a.id.as_str()).collect();
+
+        // Stop and remove apps that were deleted from config.
+        let mut removed = Vec::new();
+        for old_id in &old_ids {
+            if !new_ids.contains(old_id.as_str()) {
+                let inst = self.reg.write().unwrap().remove(old_id);
+                if let Some(inst) = inst {
+                    inst.lock().await.stop().await;
+                }
+                self.sessions.write().unwrap().remove(old_id);
+                self.tray.unregister_app(old_id);
+                removed.push(old_id.clone());
+            }
+        }
+
+        // Add new apps or update existing apps (stopping existing ones if their config changed).
+        let mut added = Vec::new();
+        let mut updated = Vec::new();
+        for app_cfg in &next_config.apps {
+            let existing = self.reg.read().unwrap().get(&app_cfg.id).cloned();
+            let app_domains = next_domains.apps.get(&app_cfg.id).cloned();
+            if let Some(inst) = existing {
+                let changed = {
+                    let guard = inst.lock().await;
+                    serde_json::to_value(&guard.app).ok() != serde_json::to_value(app_cfg).ok()
+                        || guard.domains.as_ref().map(|d| d.pattern_strings())
+                            != app_domains.as_ref().map(|d| d.pattern_strings())
+                };
+                if !changed {
+                    continue;
+                }
+                inst.lock().await.stop().await;
+                updated.push(app_cfg.id.clone());
+            } else {
+                added.push(app_cfg.id.clone());
+            }
+
+            let endpoint =
+                Endpoint::new_for_app(app_cfg, &control.runtime_dir, control.next_index())
+                    .map_err(|_| CONFIG_INVALID)?;
+            let mut instance = Instance::new(app_cfg.clone(), endpoint, app_domains);
+            instance.api_url = control.api_url.clone();
+            instance.container_api_bridge_port = control.container_api_bridge_port;
+            instance.runtime_tag = control.runtime_tag.clone();
+            instance.tray = Some(self.tray.clone());
+            instance.events = Some(self.events.clone());
+            let session = instance.session.clone();
+
+            self.sessions
+                .write()
+                .unwrap()
+                .insert(app_cfg.id.clone(), session);
+            self.reg
+                .write()
+                .unwrap()
+                .insert(app_cfg.id.clone(), Arc::new(Mutex::new(instance)));
+            self.tray.register_app(
+                app_cfg.id.clone(),
+                app_cfg.cwd.clone(),
+                app_cfg.tray.clone(),
+            );
+        }
+
+        *self.services.write().unwrap() = next_config.services.clone();
+        *control.domains.write().unwrap() = next_domains.clone();
+        *self.allowed_ui_hosts.write().unwrap() = next_domains.allowed_ui_hosts();
+        *control.config.write().unwrap() = next_config;
+
+        if let Err(err) = control.reload_caddy(&self.reg).await {
+            eprintln!("caddy reload after config.reload failed: {err}");
+            return Err(RELOAD_FAILED);
+        }
+
+        Ok(json!({
+            "reloaded": true,
+            "added": added,
+            "updated": updated,
+            "removed": removed,
         }))
     }
 
@@ -69,7 +331,14 @@ impl Api {
         if !caller.admin() && (caller.app() != Some(id) || !caller.allows(LIFECYCLE_HOLD)) {
             return Err(PERMISSION_DENIED);
         }
-        let mut session = self.sessions.get(id).ok_or(UNKNOWN_APP)?.lock().unwrap();
+        let session = self
+            .sessions
+            .read()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or(UNKNOWN_APP)?;
+        let mut session = session.lock().unwrap();
         if !caller.admin()
             && !session
                 .token

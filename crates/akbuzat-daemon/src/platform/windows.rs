@@ -164,7 +164,7 @@ pub fn spawn(command: &mut Command) -> Result<(Child, Group)> {
 }
 
 impl Group {
-    pub async fn stop(self, child: &mut Child) {
+    pub async fn stop(self, child: &mut Child, _grace: std::time::Duration) {
         if unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) } == 0 {
             let _ = child.start_kill();
         }

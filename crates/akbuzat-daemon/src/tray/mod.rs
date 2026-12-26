@@ -271,6 +271,26 @@ impl TrayManager {
     pub fn shutdown(&self) {
         self.backend.shutdown();
     }
+
+    pub fn register_app(&self, id: String, cwd: PathBuf, static_spec: Option<TraySpec>) {
+        let resolved = {
+            let mut entries = self.entries.lock().unwrap();
+            let entry = AppTrayEntry {
+                cwd,
+                static_spec,
+                dynamic: None,
+            };
+            let resolved = entry.resolved(&id);
+            entries.insert(id.clone(), entry);
+            resolved
+        };
+        self.backend.sync(&id, resolved);
+    }
+
+    pub fn unregister_app(&self, id: &str) {
+        self.entries.lock().unwrap().remove(id);
+        self.backend.sync(id, None);
+    }
 }
 
 pub fn create_backend(
@@ -318,8 +338,14 @@ pub async fn dispatch_events(
         match action {
             TrayAction::OpenUrl { path } => {
                 let rel = path.as_deref().unwrap_or("/");
-                let url = if let Some(instance) = reg.get(&app) {
-                    instance.lock().await.domains.primary_url(rel)
+                let instance = reg.read().unwrap().get(&app).cloned();
+                let url = if let Some(instance) = instance {
+                    instance
+                        .lock()
+                        .await
+                        .domains
+                        .as_ref()
+                        .and_then(|d| d.primary_url(rel))
                 } else {
                     Some(open::app_url(&app, rel))
                 };
@@ -328,34 +354,37 @@ pub async fn dispatch_events(
                 }
             }
             TrayAction::AppStart => {
-                if let Some(instance) = reg.get(&app).cloned() {
-                    tokio::spawn(async move {
-                        let mut app = instance.lock().await;
-                        if !app.running() {
-                            if let Err(err) = app.ensure(true).await {
-                                eprintln!("tray app_start failed: {err}");
-                            }
-                        }
-                    });
-                }
+                let reg_clone = reg.clone();
+                let app_id = app.clone();
+                tokio::spawn(async move {
+                    if let Err(err) =
+                        crate::runtime::process::ensure_with_deps(&reg_clone, &app_id, true).await
+                    {
+                        eprintln!("tray app_start failed: {err}");
+                    }
+                });
             }
             TrayAction::AppStop => {
-                if let Some(instance) = reg.get(&app).cloned() {
+                if let Some(instance) = reg.read().unwrap().get(&app).cloned() {
                     tokio::spawn(async move {
                         instance.lock().await.stop().await;
                     });
                 }
             }
             TrayAction::AppRestart => {
-                if let Some(instance) = reg.get(&app).cloned() {
-                    tokio::spawn(async move {
-                        let mut app = instance.lock().await;
-                        app.stop().await;
-                        if let Err(err) = app.ensure(true).await {
-                            eprintln!("tray app_restart failed: {err}");
-                        }
-                    });
-                }
+                let reg_clone = reg.clone();
+                let app_id = app.clone();
+                tokio::spawn(async move {
+                    let instance = reg_clone.read().unwrap().get(&app_id).cloned();
+                    if let Some(instance) = instance {
+                        instance.lock().await.stop().await;
+                    }
+                    if let Err(err) =
+                        crate::runtime::process::ensure_with_deps(&reg_clone, &app_id, true).await
+                    {
+                        eprintln!("tray app_restart failed: {err}");
+                    }
+                });
             }
             TrayAction::Event { id, data } => {
                 let _ = events.send(json!({

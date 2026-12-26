@@ -51,6 +51,10 @@ impl Api {
             "apps.get" | "apps.start" | "apps.stop" => {
                 self.apps_control(caller, method, params).await
             }
+            "apps.logs" => self.apps_logs(caller, params).await,
+            "apps.add" => self.apps_add(caller, params).await,
+            "apps.remove" => self.apps_remove(caller, params).await,
+            "config.reload" => self.config_reload(caller).await,
             m if m.starts_with("lifecycle.") => self.lifecycle_command(caller, m, params),
             "services.list" => self.services_list(caller),
             "services.cancel" => self.services_cancel(caller, required_string(params, "id")?),
@@ -70,7 +74,7 @@ mod tests {
     use super::*;
     use crate::{runtime::process::Registry, state::session::SharedSession};
     use akbuzat_tunnel::GrantStore;
-    use std::collections::HashMap;
+    use std::{collections::HashMap, sync::RwLock};
     use tokio::sync::broadcast;
 
     #[tokio::test]
@@ -84,14 +88,15 @@ mod tests {
         let api = Api {
             grants: GrantStore::new(Default::default()),
             reg: Registry::default(),
-            sessions: HashMap::from([("demo".into(), session.clone())]),
+            sessions: RwLock::new(HashMap::from([("demo".into(), session.clone())])),
             admin: "operator".into(),
-            services: HashMap::new(),
+            services: RwLock::new(HashMap::new()),
             pending: Default::default(),
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             tray: crate::tray::TrayManager::noop(&[]),
             allowed_ui_hosts: Default::default(),
+            control: None,
         };
         let caller = api.identify("app-secret").unwrap();
         for (method, params) in [

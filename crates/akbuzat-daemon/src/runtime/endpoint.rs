@@ -1,6 +1,6 @@
-//! TCP loopback and Unix domain socket endpoint allocation for managed apps.
+//! TCP loopback, Unix domain socket, or no-network endpoint allocation for managed apps.
 
-use crate::config::Transport;
+use crate::config::{AppConfig, AppRuntime, Transport};
 use akbuzat_core::Result;
 use std::{
     net::{Ipv4Addr, TcpListener},
@@ -15,14 +15,31 @@ pub enum Endpoint {
     },
     #[cfg(unix)]
     Unix(std::path::PathBuf),
+    None,
 }
 
 impl Endpoint {
     pub fn new(transport: Transport, args: &[String], dir: &Path, index: usize) -> Result<Self> {
+        Self::new_with_placeholder_check(transport, args, true, dir, index)
+    }
+
+    pub fn new_for_app(app: &AppConfig, dir: &Path, index: usize) -> Result<Self> {
+        let transport = app.resolved_transport();
+        let require_placeholder = app.runtime == AppRuntime::Process;
+        Self::new_with_placeholder_check(transport, &app.argv, require_placeholder, dir, index)
+    }
+
+    fn new_with_placeholder_check(
+        transport: Transport,
+        args: &[String],
+        require_placeholder: bool,
+        dir: &Path,
+        index: usize,
+    ) -> Result<Self> {
         let has = |key: &str| args.iter().skip(1).any(|s| s.contains(key));
         match transport {
             Transport::Tcp => {
-                if !has("{port}") || has("{socket}") {
+                if require_placeholder && (!has("{port}") || has("{socket}")) {
                     return Err("tcp requires {port} and no {socket}".into());
                 }
                 let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
@@ -32,7 +49,7 @@ impl Endpoint {
                 })
             }
             Transport::Unix => {
-                if !has("{socket}") || has("{port}") {
+                if require_placeholder && (!has("{socket}") || has("{port}")) {
                     return Err("unix requires {socket} and no {port}".into());
                 }
                 let path = dir.join(format!("app{index}.sock"));
@@ -46,14 +63,23 @@ impl Endpoint {
                     Err(format!("Unix sockets unavailable for {}, use tcp", path.display()).into())
                 }
             }
+            Transport::None => Ok(Self::None),
         }
     }
 
-    pub fn upstream(&self) -> Result<String> {
+    pub fn tcp_port(&self) -> Option<u16> {
         match self {
-            Self::Tcp { port, .. } => Ok(format!("127.0.0.1:{port}")),
+            Self::Tcp { port, .. } => Some(*port),
+            _ => None,
+        }
+    }
+
+    pub fn upstream(&self) -> Result<Option<String>> {
+        match self {
+            Self::Tcp { port, .. } => Ok(Some(format!("127.0.0.1:{port}"))),
             #[cfg(unix)]
-            Self::Unix(path) => crate::platform::unix_address(path),
+            Self::Unix(path) => Ok(Some(crate::platform::unix_address(path)?)),
+            Self::None => Ok(None),
         }
     }
 
@@ -62,6 +88,7 @@ impl Endpoint {
             Self::Tcp { port, .. } => Some(format!("http://127.0.0.1:{port}")),
             #[cfg(unix)]
             Self::Unix(_) => None,
+            Self::None => None,
         }
     }
 
@@ -70,6 +97,7 @@ impl Endpoint {
             Self::Tcp { port, .. } => arg.replace("{port}", &port.to_string()),
             #[cfg(unix)]
             Self::Unix(path) => arg.replace("{socket}", path.to_str().unwrap()),
+            Self::None => arg.to_owned(),
         }
     }
 
@@ -86,6 +114,7 @@ impl Endpoint {
             Self::Unix(path) => {
                 let _ = std::fs::remove_file(path);
             }
+            Self::None => {}
         }
         Ok(())
     }
@@ -104,6 +133,10 @@ impl Endpoint {
             )),
             #[cfg(unix)]
             Self::Unix(path) => Ok(Box::new(tokio::net::UnixStream::connect(path).await?)),
+            Self::None => Err(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "endpoint has no network transport",
+            )),
         }
     }
 }

@@ -200,6 +200,7 @@ mod tests {
     #[tokio::test]
     async fn cancel_is_scoped_to_caller() {
         let api = Api {
+            clients: Default::default(),
             reg: Registry::default(),
             sessions: HashMap::new(),
             admin: "operator".into(),

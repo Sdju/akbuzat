@@ -123,13 +123,13 @@ fn request(method: &str, params: Value) -> Value {
 
 pub async fn run(mut args: Vec<String>) -> Result<()> {
     if args[0] == "--help" || args[0] == "help" {
-        println!("akbuzat serve DIRECTORY | rpc | GROUP METHOD [ARGS] [--json] [--stdin]\nakbuzat hub serve ADDRESS | clients pair ID HUB PUBLIC_KEY [PERMISSION ...] | clients list | clients revoke ID | remote init | remote trust | remote GROUP METHOD [ARGS]\nUse api methods or api describe METHOD. Set AKBUZAT_RUNTIME for operator commands.");
+        println!("akbuzat serve DIRECTORY | rpc | GROUP METHOD [ARGS] [--json] [--stdin]\nakbuzat hub serve ADDRESS | clients pair ID HUB PUBLIC_KEY [PERMISSION ...] | clients qr ID [--png] | clients list | clients revoke ID | remote init | remote trust | remote GROUP METHOD [ARGS]\nUse api methods or api describe METHOD. Set AKBUZAT_RUNTIME for operator commands.");
         return Ok(());
     }
     if args[0] == "hub" && args.len() == 3 && args[1] == "serve" {
         return crate::hub::serve(&args[2]).await;
     }
-    if args[0] == "clients"
+    if (args[0] == "clients" && args.get(1).is_none_or(|s| s != "qr"))
         || (args[0] == "remote"
             && matches!(args.get(1).map(String::as_str), Some("init" | "trust")))
     {
@@ -158,10 +158,12 @@ pub async fn run(mut args: Vec<String>) -> Result<()> {
     let method = format!("{}.{}", args[0], args[1]);
     let mut params = json!({});
     let mut compact = false;
+    let mut png = false;
     let mut rest = args.into_iter().skip(2);
     while let Some(arg) = rest.next() {
         match arg.as_str() {
             "--json" => compact = true,
+            "--png" if method == "clients.qr" => png = true,
             "--stdin" => {
                 let mut buf = Vec::new();
                 tokio::io::stdin()
@@ -222,7 +224,17 @@ pub async fn run(mut args: Vec<String>) -> Result<()> {
     } else {
         crate::tunnel::request(request(&method, params), method == "events.subscribe").await?
     };
-    if compact {
+    if png {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use std::io::Write;
+        let data = result["dataUrl"]
+            .as_str()
+            .and_then(|s| s.strip_prefix("data:image/png;base64,"))
+            .ok_or("invalid QR response")?;
+        std::io::stdout()
+            .lock()
+            .write_all(&STANDARD.decode(data)?)?;
+    } else if compact {
         println!("{result}")
     } else {
         println!("{result:#}")

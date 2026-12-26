@@ -1,3 +1,4 @@
+mod qr;
 mod remote;
 pub mod service;
 pub mod session;
@@ -18,6 +19,7 @@ const METHODS: &[(&str, &str)] = &[
     ("api.describe", "method"),
     ("api.schema", ""),
     ("self.get", ""),
+    ("clients.qr", "id"),
     ("apps.list", ""),
     ("apps.get", "id"),
     ("apps.start", "id"),
@@ -35,6 +37,7 @@ const METHODS: &[(&str, &str)] = &[
 ];
 
 struct Api {
+    clients: std::path::PathBuf,
     reg: Registry,
     sessions: HashMap<String, session::Shared>,
     admin: String,
@@ -59,6 +62,7 @@ pub fn router(
         serde_json::to_vec(&json!({"url":url,"token":admin}))?,
     )?;
     let api = Arc::new(Api {
+        clients: dir.join("clients"),
         reg,
         sessions,
         admin,
@@ -70,7 +74,7 @@ pub fn router(
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
     });
-    tokio::spawn(remote::watch(dir.join("clients"), api.clone()));
+    tokio::spawn(remote::watch(api.clients.clone(), api.clone()));
     Ok(transport::router(api))
 }
 fn string<'a>(p: &'a Value, key: &str) -> std::result::Result<&'a str, Error> {
@@ -169,6 +173,7 @@ impl Api {
             "self.get" => Ok(
                 json!({"app":caller.app(),"admin":caller.admin(),"permissions":caller.permissions}),
             ),
+            "clients.qr" => self.client_qr(caller, string(p, "id")?).await,
             "apps.list" => {
                 if !caller.remote() && !caller.allows("apps.list") {
                     return Err(DENIED);
@@ -257,6 +262,7 @@ mod tests {
             s.permissions = vec!["lifecycle.hold".into()];
         }
         let api = Api {
+            clients: Default::default(),
             reg: Registry::default(),
             sessions: HashMap::from([("demo".into(), session.clone())]),
             admin: "operator".into(),

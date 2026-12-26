@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Linux integration test. Run after cargo build, separately from test-api."""
+import base64
 import json
+import shutil
 import os
 from pathlib import Path
 import select
@@ -64,10 +66,24 @@ with ExitStack() as stack:
     ]:
         key = run(client, "remote", "init")
         invitation = run(pc, "clients", "pair", name, "ws://" + addr, key, *grants)
+        image = json.loads(run(pc, "clients", "qr", name))["dataUrl"]
+        assert image.startswith("data:image/png;base64,")
+        png = base64.b64decode(image.split(",", 1)[1], validate=True)
+        assert png.startswith(b"\x89PNG\r\n\x1a\n")
+        assert png == sp.check_output([exe, "clients", "qr", name, "--png"],
+                                      env=dict(os.environ, AKBUZAT_RUNTIME=str(pc)))
+        if shutil.which("zbarimg"):
+            scanned = sp.check_output(["zbarimg", "--nodbus", "-q", "--raw", "-"], input=png)
+            assert scanned.decode().strip() == invitation
+            assert set(json.loads(scanned)) == {"hub", "route", "public"}
+            invitation = scanned.decode()
+            print("Decoded pairing QR for", name)
         run(client, "remote", "trust", stdin=invitation)
     assert json.loads(run(phone, "remote", "apps", "list")) == ["myide"]
     assert json.loads(run(tablet, "remote", "apps", "list")) == []
     denied = "permission denied"
+    run(phone, "remote", "clients", "qr", "phone", error=denied)
+    run(pc, "clients", "qr", "../client.json", error="invalid params")
     run(phone, "remote", "apps", "start", "myide", error=denied)
     run(phone, "remote", "services", "call", "demo.identity", error=denied)
     run(tablet, "remote", "services", "call", "echo.copy", error=denied)
@@ -91,6 +107,7 @@ with ExitStack() as stack:
     assert read_event(sub)["params"]["topic"] == "demo.done"
     run(pc, "clients", "revoke", "phone")
     assert sub.wait(3) != 0
+    run(pc, "clients", "qr", "phone", error="unknown client")
     run(phone, "remote", "apps", "list", error="404")
     assert json.loads(run(tablet, "remote", "apps", "list")) == []
     print("Hub pairing, scopes, cold start, wrong key, restart, events and revocation OK")

@@ -53,6 +53,16 @@ pub struct Grant {
     pub private: Key,
     pub permissions: Vec<String>,
 }
+impl Grant {
+    pub fn invitation(&self) -> Peer {
+        // The stored peer key belongs to the client. The invitation pins this PC.
+        Peer {
+            public: curve25519_dalek::montgomery::MontgomeryPoint::mul_base_clamped(self.private)
+                .to_bytes(),
+            ..self.peer.clone()
+        }
+    }
+}
 pub fn directory() -> Result<PathBuf> {
     let dir = PathBuf::from(std::env::var_os("AKBUZAT_RUNTIME").ok_or("set AKBUZAT_RUNTIME")?)
         .canonicalize()?;
@@ -100,22 +110,21 @@ pub fn manage(args: &[String]) -> Result<()> {
             create(&dir.join("peer.json"), &peer)?;
         }
         ["clients", "pair", id, hub, key, permissions @ ..] => {
-            let (private, public) = generate()?;
-            let mut peer = Peer {
+            let (private, _) = generate()?;
+            let peer = Peer {
                 hub: hub.trim_end_matches('/').into(),
                 route: crate::api::session::token()?,
                 public: decode(key)?,
             };
             peer.url("listen")?;
             let grant = Grant {
-                peer: peer.clone(),
+                peer,
                 private,
                 permissions: permissions.iter().map(|s| s.to_string()).collect(),
             };
             fs::create_dir_all(&clients)?;
             create(&path(id)?, &grant)?;
-            peer.public = public;
-            println!("{}", serde_json::to_string(&peer)?);
+            println!("{}", serde_json::to_string(&grant.invitation())?);
         }
         ["clients", "revoke", id] => fs::remove_file(path(id)?)?,
         ["clients", "list"] => {

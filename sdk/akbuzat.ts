@@ -50,6 +50,7 @@ export function akbuzat(env: Record<string, string | undefined>) {
 
   return {
     rpc,
+    clients: {qr: (id: string) => rpc<{dataUrl: string}>('clients.qr', {id})},
     lifecycle: {hold},
     services: {
       call: <T = unknown>(method: string, params: Params, operation?: string) =>

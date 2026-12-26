@@ -17,6 +17,10 @@ toml = "0.8"
 snow = "0.9.6"
 # Provider for tokio-tungstenite WSS connections.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+qrcode = { version = "0.14", default-features = false }
+base64 = "0.22"
+png = "0.17"
+curve25519-dalek = "4"
 
 [profile.dev]
 debug = 0

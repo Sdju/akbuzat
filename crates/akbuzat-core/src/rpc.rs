@@ -1,0 +1,95 @@
+//! JSON-RPC 2.0 protocol schema, error codes, parameter validation, and envelopes.
+
+use serde_json::{json, Value};
+
+pub type RpcError = (i32, &'static str);
+pub type Reply = std::result::Result<Value, RpcError>;
+
+pub const PARSE_ERROR: RpcError = (-32700, "parse error");
+pub const INVALID_REQUEST: RpcError = (-32600, "invalid request");
+pub const METHOD_NOT_FOUND: RpcError = (-32601, "method not found");
+pub const SERVICE_METHOD_NOT_FOUND: RpcError = (-32601, "service method not found");
+pub const INVALID_PARAMS: RpcError = (-32602, "invalid params");
+pub const INTERNAL_ERROR: RpcError = (-32603, "internal error");
+
+pub const PERMISSION_DENIED: RpcError = (-32001, "permission denied");
+pub const START_FAILED: RpcError = (-32002, "start failed");
+pub const UNKNOWN_APP: RpcError = (-32004, "unknown application");
+pub const UNKNOWN_CLIENT: RpcError = (-32004, "unknown client");
+pub const UNKNOWN_OPERATION: RpcError = (-32004, "unknown operation");
+pub const UNKNOWN_LEASE: RpcError = (-32004, "unknown or expired lease");
+pub const APP_STOPPED: RpcError = (-32004, "application is stopped");
+pub const LEASE_LIMIT: RpcError = (-32005, "lease limit reached");
+pub const STREAM_REQUIRED: RpcError = (-32006, "requires a streaming connection");
+pub const SERVICE_TIMEOUT: RpcError = (-32008, "service timeout");
+pub const OPERATION_CANCELLED: RpcError = (-32009, "operation cancelled");
+pub const SERVICE_FAILED: RpcError = (-32010, "service failed");
+pub const HTTP_SERVICES_REQUIRE_TCP: RpcError = (-32010, "HTTP services require TCP");
+pub const DUPLICATE_OPERATION: RpcError = (-32011, "duplicate operation");
+pub const QR_TOO_LARGE: RpcError = (-32012, "invitation too large for QR");
+
+pub const METHODS: &[(&str, &str)] = &[
+    ("api.methods", ""),
+    ("api.describe", "method"),
+    ("api.schema", ""),
+    ("self.get", ""),
+    ("clients.list", ""),
+    ("clients.pair", "id hub publicKey permissions?"),
+    ("clients.revoke", "id"),
+    ("clients.qr", "id"),
+    ("apps.list", ""),
+    ("apps.get", "id"),
+    ("apps.start", "id"),
+    ("apps.stop", "id"),
+    ("lifecycle.list", "app?"),
+    ("lifecycle.hold", "reason ttl? app?"),
+    ("lifecycle.release", "id app?"),
+    ("lifecycle.renew", "id app?"),
+    ("services.list", ""),
+    ("services.call", "method params? operation?"),
+    ("services.cancel", "id"),
+    ("events.emit", "topic data?"),
+    ("events.subscribe", "topic"),
+    ("events.unsubscribe", "topic"),
+];
+
+pub fn find_method(method: &str) -> Option<&'static (&'static str, &'static str)> {
+    METHODS.iter().find(|(m, _)| *m == method)
+}
+
+pub fn validate_method_params(method: &str, params: &Value) -> std::result::Result<(), RpcError> {
+    let (_, args) = find_method(method).ok_or(METHOD_NOT_FOUND)?;
+    let map = params.as_object().ok_or(INVALID_PARAMS)?;
+    if map.keys().any(|key| {
+        !args
+            .split_whitespace()
+            .any(|a| a.trim_end_matches('?') == key)
+    }) {
+        return Err(INVALID_PARAMS);
+    }
+    Ok(())
+}
+
+pub fn required_string<'a>(params: &'a Value, key: &str) -> std::result::Result<&'a str, RpcError> {
+    params[key]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 256)
+        .ok_or(INVALID_PARAMS)
+}
+
+pub fn request_envelope(method: &str, params: Value) -> Value {
+    json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+}
+
+pub fn response_envelope(id: &Value, reply: Reply) -> Value {
+    match reply {
+        Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+        Err((code, message)) => {
+            json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+        }
+    }
+}
+
+pub fn event_notification(event: &Value) -> Value {
+    json!({"jsonrpc": "2.0", "method": "events.message", "params": event})
+}

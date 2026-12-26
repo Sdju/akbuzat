@@ -1,0 +1,100 @@
+//! Akbuzat daemon: process supervisor, Caddy reverse-proxy orchestrator, RPC API, and Web UI server.
+
+pub mod api;
+pub mod config;
+pub mod platform;
+pub mod runtime;
+pub mod state;
+
+use crate::{
+    config::Config,
+    runtime::{
+        auth, bridge,
+        caddy::Caddyfile,
+        endpoint::Endpoint,
+        process::{Instance, Registry},
+    },
+};
+use akbuzat_core::{id::is_valid_app_id, Result};
+use std::{collections::HashMap, fs, future::IntoFuture, path::Path, sync::Arc, time::Duration};
+use tokio::sync::Mutex;
+
+pub fn run_native_host(dir: &Path) -> Result<()> {
+    bridge::forward(dir)
+}
+
+pub async fn serve(dir: &Path) -> Result<()> {
+    let dir = dir.canonicalize()?;
+    let _lock = platform::lock(&dir)?;
+    let (auth_listener, tabs, auth_address, secret) = platform::listeners(&dir).await?;
+    let config = Config::load(Path::new("akbuzat.toml"))?;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let url = format!("http://{addr}/api/v1/rpc");
+
+    let mut caddy = Caddyfile::new(addr, auth_address, &secret);
+    let mut apps = HashMap::new();
+    let mut sessions = HashMap::new();
+
+    for (i, app) in config.apps.into_iter().enumerate() {
+        let id = &app.id;
+        if !is_valid_app_id(id)
+            || apps.contains_key(id)
+            || app.argv.is_empty()
+            || app.grace_seconds == 0
+        {
+            return Err(format!("invalid or duplicate app {id}").into());
+        }
+        let transport = app.resolved_transport();
+        let endpoint = Endpoint::new(transport, &app.argv, &dir, i)?;
+        let upstream = endpoint.upstream()?;
+        caddy.add_app(id, &upstream);
+
+        let key = id.clone();
+        let mut instance = Instance::new(app, endpoint);
+        instance.api_url = url.clone();
+        sessions.insert(key.clone(), instance.session.clone());
+        apps.insert(key, Arc::new(Mutex::new(instance)));
+    }
+    if apps.is_empty() {
+        return Err("no apps".into());
+    }
+
+    let reg: Registry = Arc::new(apps);
+    let router_api = api::router(reg.clone(), sessions, config.services, &dir, &url)?;
+    let rpc = axum::serve(listener, router_api).into_future();
+    tokio::pin!(rpc);
+
+    let mut proxy = caddy.spawn(&dir)?;
+    let auth = axum::serve(auth_listener, auth::router(reg.clone(), secret.clone())).into_future();
+    let updates = bridge::serve_snapshots(reg.clone(), tabs, secret);
+    let shutdown = platform::shutdown();
+    tokio::pin!(auth, updates, shutdown);
+
+    let mut tick = tokio::time::interval(Duration::from_millis(250));
+    let outcome: Result<()> = loop {
+        tokio::select! {
+            result = &mut shutdown => break result.map_err(Into::into),
+            result = proxy.wait() => break Err(format!("caddy exited {result:?}").into()),
+            result = &mut rpc => break result.map_err(Into::into),
+            result = &mut auth => break result.map_err(Into::into),
+            result = &mut updates => break result,
+            _ = tick.tick() => for entry in reg.values() {
+                if let Ok(mut app) = entry.clone().try_lock_owned() {
+                    if app.due() {
+                        tokio::spawn(async move { app.stop().await });
+                    }
+                }
+            }
+        }
+    };
+
+    let _ = proxy.kill().await;
+    for entry in reg.values() {
+        entry.lock().await.stop().await;
+    }
+    let _ = fs::remove_file(dir.join("client.json"));
+    platform::cleanup(&dir);
+    outcome
+}

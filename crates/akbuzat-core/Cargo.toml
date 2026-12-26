@@ -1,0 +1,16 @@
+[package]
+name = "akbuzat-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+base64.workspace = true
+curve25519-dalek.workspace = true
+getrandom.workspace = true
+png.workspace = true
+qrcode.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snow.workspace = true
+url.workspace = true

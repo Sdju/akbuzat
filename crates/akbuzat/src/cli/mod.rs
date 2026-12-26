@@ -1,0 +1,244 @@
+//! Declarative Akbuzat CLI composition and top-level dispatch.
+
+mod apps;
+mod clients;
+mod context;
+mod events;
+mod lifecycle;
+mod meta;
+mod remote;
+mod services;
+
+use crate::{
+    cli::{
+        apps::AppsCommand,
+        clients::ClientsCommand,
+        context::ExecContext,
+        events::EventsCommand,
+        lifecycle::LifecycleCommand,
+        meta::{ApiCommand, CallArgs, HubCommand, SelfCommand},
+        remote::RemoteCommand,
+        services::ServicesCommand,
+    },
+    client::{OperatorClient, RuntimeConfig},
+};
+use akbuzat_core::Result;
+use clap::{Parser, Subcommand};
+use std::path::PathBuf;
+
+/// Unified Akbuzat CLI for running the daemon, hub, native host, and operator/remote commands.
+#[derive(Debug, Parser)]
+#[command(
+    name = "akbuzat",
+    version,
+    about,
+    propagate_version = true,
+    after_long_help = "Examples:\n  \
+        akbuzat serve /tmp/ak-runtime\n  \
+        akbuzat apps list --json\n  \
+        akbuzat lifecycle hold --app myide --reason Build -- cargo build\n  \
+        akbuzat services call echo.copy --value hello\n  \
+        akbuzat remote apps list"
+)]
+pub struct Cli {
+    /// Print compact single-line JSON output.
+    #[arg(long, global = true, help_heading = "Global Options")]
+    pub json: bool,
+
+    /// Runtime directory containing `client.json`, remote identity, or client grants.
+    #[arg(
+        long,
+        env = "AKBUZAT_RUNTIME",
+        global = true,
+        value_name = "DIR",
+        help_heading = "Global Options"
+    )]
+    pub runtime: Option<PathBuf>,
+
+    /// Explicit JSON-RPC endpoint URL (overrides `client.json`).
+    #[arg(
+        long,
+        env = "AKBUZAT_API",
+        global = true,
+        value_name = "URL",
+        help_heading = "Global Options"
+    )]
+    pub api: Option<String>,
+
+    /// Explicit Bearer authentication token (overrides `client.json`).
+    #[arg(
+        long,
+        env = "AKBUZAT_TOKEN",
+        global = true,
+        value_name = "TOKEN",
+        hide_env_values = true,
+        help_heading = "Global Options"
+    )]
+    pub token: Option<String>,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Run the local Akbuzat daemon in a runtime directory.
+    Serve {
+        /// Runtime directory for daemon state, sockets, and certificates.
+        #[arg(value_name = "DIRECTORY")]
+        directory: PathBuf,
+    },
+
+    /// Run the Chromium Native Messaging host bridge for a daemon runtime directory.
+    Native {
+        /// Runtime directory of the running daemon.
+        #[arg(value_name = "DIRECTORY")]
+        directory: PathBuf,
+    },
+
+    /// Run and manage the Akbuzat opaque WebSocket rendezvous hub.
+    Hub {
+        #[command(subcommand)]
+        command: HubCommand,
+    },
+
+    /// Open an interactive line-delimited JSON-RPC 2.0 STDIO bridge to the local daemon.
+    Rpc,
+
+    /// Pair, list, revoke, and export QR invitations for remote Hub clients.
+    Clients {
+        #[command(subcommand)]
+        command: ClientsCommand,
+    },
+
+    /// Manage remote identity and execute commands over an encrypted Noise KK Hub tunnel.
+    Remote {
+        #[command(subcommand)]
+        command: RemoteCommand,
+    },
+
+    #[command(flatten)]
+    RpcMethod(RpcCommand),
+}
+
+/// Shared JSON-RPC 2.0 command groups available both locally and via `akbuzat remote`.
+#[derive(Debug, Subcommand)]
+pub enum RpcCommand {
+    /// Inspect available JSON-RPC API methods and schema.
+    Api {
+        #[command(subcommand)]
+        command: ApiCommand,
+    },
+
+    /// Inspect current caller identity and effective permissions.
+    #[command(name = "self")]
+    Self_ {
+        #[command(subcommand)]
+        command: SelfCommand,
+    },
+
+    /// List, inspect, start, and stop managed applications.
+    Apps {
+        #[command(subcommand)]
+        command: AppsCommand,
+    },
+
+    /// Manage application lifecycle holds (leases).
+    Lifecycle {
+        #[command(subcommand)]
+        command: LifecycleCommand,
+    },
+
+    /// List, invoke, and cancel registered services.
+    Services {
+        #[command(subcommand)]
+        command: ServicesCommand,
+    },
+
+    /// Emit and subscribe to daemon events.
+    Events {
+        #[command(subcommand)]
+        command: EventsCommand,
+    },
+
+    /// Call any JSON-RPC method directly by full name.
+    Call(CallArgs),
+}
+
+pub async fn execute(cli: Cli) -> Result<()> {
+    let config = RuntimeConfig {
+        runtime: cli.runtime,
+        api: cli.api,
+        token: cli.token,
+    };
+
+    match cli.command {
+        Command::Serve { directory } => akbuzat_daemon::serve(&directory).await,
+        Command::Native { directory } => {
+            let dir = directory.canonicalize()?;
+            akbuzat_daemon::run_native_host(&dir)
+        }
+        Command::Hub { command } => meta::run_hub(command).await,
+        Command::Rpc => OperatorClient::load(&config)?.stream(None).await,
+        Command::Clients { command } => clients::run_local(command, &config, cli.json).await,
+        Command::Remote { command } => remote::run(command, &config, cli.json).await,
+        Command::RpcMethod(command) => {
+            run_rpc(command, ExecContext::local(&config, cli.json)).await
+        }
+    }
+}
+
+pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result<()> {
+    match command {
+        RpcCommand::Api { command } => meta::run_api(command, ctx).await,
+        RpcCommand::Self_ { command } => meta::run_self(command, ctx).await,
+        RpcCommand::Apps { command } => apps::run(command, ctx).await,
+        RpcCommand::Lifecycle { command } => lifecycle::run(command, ctx).await,
+        RpcCommand::Services { command } => services::run(command, ctx).await,
+        RpcCommand::Events { command } => events::run(command, ctx).await,
+        RpcCommand::Call(args) => meta::run_call(args, ctx).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+
+    #[test]
+    fn verify_clap_definition() {
+        Cli::command().debug_assert();
+    }
+
+    #[test]
+    fn parses_core_commands_and_global_flags() {
+        let cli = Cli::try_parse_from(["akbuzat", "apps", "list", "--json"]).unwrap();
+        assert!(cli.json);
+        assert!(matches!(
+            cli.command,
+            Command::RpcMethod(RpcCommand::Apps {
+                command: AppsCommand::List
+            })
+        ));
+
+        let cli = Cli::try_parse_from([
+            "akbuzat",
+            "--runtime",
+            "/tmp/ak",
+            "remote",
+            "apps",
+            "get",
+            "myide",
+        ])
+        .unwrap();
+        assert_eq!(cli.runtime, Some(PathBuf::from("/tmp/ak")));
+        assert!(matches!(
+            cli.command,
+            Command::Remote {
+                command: RemoteCommand::RpcMethod(RpcCommand::Apps {
+                    command: AppsCommand::Get { ref id }
+                })
+            } if id == "myide"
+        ));
+    }
+}

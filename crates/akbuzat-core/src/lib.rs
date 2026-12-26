@@ -1,0 +1,14 @@
+//! Pure domain, protocol, cryptographic, and permission primitives for Akbuzat.
+//!
+//! This crate intentionally has no dependency on HTTP servers, OS processes,
+//! WebSocket transports, or filesystem storage.
+
+pub mod crypto;
+pub mod id;
+pub mod peer;
+pub mod permissions;
+pub mod qr;
+pub mod rpc;
+
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+pub type Result<T> = std::result::Result<T, Error>;

@@ -1,0 +1,88 @@
+//! Compact CLI subcommands: `hub`, `api`, `self`, and raw `call`.
+
+use crate::cli::context::{parse_json_object, read_stdin_json, ExecContext};
+use akbuzat_core::Result;
+use clap::{Args, Subcommand};
+use serde_json::{json, Value};
+
+#[derive(Debug, Subcommand)]
+pub enum HubCommand {
+    /// Start the WebSocket rendezvous relay on a TCP listen address.
+    Serve {
+        /// Listen address in `HOST:PORT` format (e.g. `127.0.0.1:4181`).
+        #[arg(value_name = "ADDRESS")]
+        address: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ApiCommand {
+    /// List all supported JSON-RPC method names.
+    Methods,
+
+    /// Describe parameters for a specific JSON-RPC method.
+    Describe {
+        /// Full method name (e.g. `lifecycle.hold`).
+        #[arg(value_name = "METHOD")]
+        method: String,
+    },
+
+    /// Return the full JSON-RPC v1 schema document.
+    Schema,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SelfCommand {
+    /// Show the current caller's app ID, admin status, and permissions.
+    Get,
+}
+
+#[derive(Debug, Args)]
+pub struct CallArgs {
+    /// Full JSON-RPC method name (e.g. `apps.get`, `services.list`).
+    #[arg(value_name = "METHOD")]
+    pub method: String,
+
+    /// Inline JSON object of method parameters.
+    #[arg(long, value_name = "JSON", value_parser = parse_json_object)]
+    pub params: Option<Value>,
+
+    /// Read JSON object of method parameters from stdin.
+    #[arg(long, conflicts_with = "params")]
+    pub stdin: bool,
+}
+
+pub(crate) async fn run_hub(command: HubCommand) -> Result<()> {
+    match command {
+        HubCommand::Serve { address } => akbuzat_hub::serve(&address).await,
+    }
+}
+
+pub(crate) async fn run_api(command: ApiCommand, ctx: ExecContext<'_>) -> Result<()> {
+    match command {
+        ApiCommand::Methods => ctx.call("api.methods", json!({})).await,
+        ApiCommand::Describe { method } => {
+            ctx.call("api.describe", json!({ "method": method })).await
+        }
+        ApiCommand::Schema => ctx.call("api.schema", json!({})).await,
+    }
+}
+
+pub(crate) async fn run_self(command: SelfCommand, ctx: ExecContext<'_>) -> Result<()> {
+    match command {
+        SelfCommand::Get => ctx.call("self.get", json!({})).await,
+    }
+}
+
+pub(crate) async fn run_call(args: CallArgs, ctx: ExecContext<'_>) -> Result<()> {
+    let params = if args.stdin {
+        let value = read_stdin_json().await?;
+        if !value.is_object() {
+            return Err("expected a JSON object on stdin".into());
+        }
+        value
+    } else {
+        args.params.unwrap_or_else(|| json!({}))
+    };
+    ctx.call(&args.method, params).await
+}

@@ -33,10 +33,14 @@ akbuzat lifecycle list --app myide
 akbuzat apps stop myide
 ```
 
-Команды возвращают результат JSON, с флагом `--json` он занимает одну
-строку. Ошибки идут в stderr с ненулевым кодом выхода. Для полного
-конверта запроса и ответа используйте `rpc`. При закрытии stdin клиент
-завершает соединение. Для подписок оставьте stdin открытым.
+Команды возвращают результат JSON, с глобальным флагом `--json` он занимает
+одну строку. Каждая команда и подкоманда поддерживает `-h`/`--help` и
+`--version`, а параметры подключения можно передавать не только через
+переменные окружения, но и глобальными флагами `--runtime`, `--api` и `--token`.
+Для произвольного метода JSON-RPC доступен `akbuzat call METHOD [--params JSON|--stdin]`.
+Ошибки идут в stderr с ненулевым кодом выхода. Для полного конверта запроса и
+ответа используйте `rpc`. При закрытии stdin клиент завершает соединение. Для
+подписок оставьте stdin открытым.
 
 ```sh
 echo '{"jsonrpc":"2.0","id":1,"method":"apps.list"}' | akbuzat rpc
@@ -54,7 +58,9 @@ echo '{"jsonrpc":"2.0","id":1,"method":"apps.list"}' | akbuzat rpc
 akbuzat self get
 akbuzat lifecycle hold --reason "Indexing" -- ./index-project
 akbuzat services call echo.copy --value hello
+akbuzat services call echo.copy -p value=hello -P count=5
 echo '{"count":5}' | akbuzat services call echo.copy --stdin
+akbuzat events emit demo.done --data '{"ok":true}'
 echo '{"ok":true}' | akbuzat events emit demo.done --stdin
 ```
 

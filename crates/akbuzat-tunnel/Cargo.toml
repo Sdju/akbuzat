@@ -1,0 +1,19 @@
+[package]
+name = "akbuzat-tunnel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+akbuzat-core.workspace = true
+futures-util.workspace = true
+# Provider for tokio-tungstenite WSS connections.
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+snow.workspace = true
+tokio.workspace = true
+tokio-tungstenite.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true

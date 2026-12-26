@@ -1,6 +1,6 @@
 # Akbuzat Client (Vue + FEOD + Vite+ + Bun)
 
-Веб-клиент для Акбузата с двумя контурами (по архитектуре и дизайн-системе Projector), обслуживаемый напрямую самим Rust-демоном Акбузата (`crates/akbuzat/src/api/ui.rs`) без промежуточного JS-сервера:
+Веб-клиент для Акбузата с двумя контурами (по архитектуре и дизайн-системе Projector), обслуживаемый напрямую самим Rust-демоном Акбузата (`crates/akbuzat-daemon/src/api/ui.rs`) без промежуточного JS-сервера:
 
 - **Панель оператора (`/`)** — работает напрямую с `/api/v1/session` (`HttpOnly; SameSite=Strict` cookie + строгая проверка `Host`/`Origin`/`Sec-Fetch-Site`) и `/api/v1/rpc` (HTTP POST JSON-RPC 2.0 + нативный браузерный WebSocket для `events.subscribe`): приложения и удержания (`lifecycle.*`), сервисы (`services.call`/`cancel`), потоковые события, управление удалёнными клиентами (`clients.list`/`pair`/`revoke`/`qr`), RPC-инспектор и `api.schema`.
 - **Удалённый Hub-клиент (`/remote.html`)** — автономное E2EE SPA-приложение, работающее напрямую с `akbuzat hub serve` поверх WebSocket с протоколом `Noise_KK_25519_ChaChaPoly_BLAKE2s` (prologue `akbuzat/rpc/v1`).

@@ -9,7 +9,12 @@
 
 ## Структура проекта
 
-- `crates/akbuzat/` — Rust-демон, CLI, API, Hub и native-host (Cargo workspace в корневом `Cargo.toml`).
+- `crates/` — Rust Cargo workspace с разделением по слоям и ролям:
+  - `crates/akbuzat-core/` — чистое доменное ядро (валидация ID, крипто-утилиты, Noise KK / `Peer` / `Grant`, права доступа, схема JSON-RPC 2.0, генерация QR PNG).
+  - `crates/akbuzat-tunnel/` — Noise KK поверх WebSocket, файловое хранилище грантов (`GrantStore`) и удалённый RPC-клиент.
+  - `crates/akbuzat-hub/` — автономный WebSocket relay-сервер (библиотека + отдельный бинарник `akbuzat-hub`).
+  - `crates/akbuzat-daemon/` — демон-супервизор, оркестратор Caddy, `forward_auth`, native-bridge, JSON-RPC API и раздача веб-интерфейса (библиотека + отдельный бинарник `akbuzat-daemon`).
+  - `crates/akbuzat/` — единая тонкая CLI-оболочка (`akbuzat serve|native|hub|clients|remote|rpc|...`).
 - `apps/web/` — веб-панель оператора и E2EE-клиент Hub (Vue + FEOD + Vite+).
 - `apps/extension/` — расширение Chromium (MV3) для отслеживания вкладок.
 - `sdk/ts/` — серверный TypeScript SDK (`akbuzat.ts`).

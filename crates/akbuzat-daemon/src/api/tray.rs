@@ -114,6 +114,7 @@ mod tests {
             pending: Default::default(),
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
+            shortcuts_changed: Default::default(),
             tray,
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),

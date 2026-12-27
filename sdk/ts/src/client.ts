@@ -34,6 +34,8 @@ import type {
   ServiceCallOptions,
   SubscribeOptions,
   Subscription,
+  ShortcutState,
+  ShortcutActionEvent,
   TrayActionEvent,
   TrayListResponse,
   TraySpec,
@@ -287,6 +289,24 @@ export class AkbuzatClient implements Disposable {
       handler: (event: EventMessage<AutostartCompletedEvent>) => void,
       options?: SubscribeOptions
     ) => this.events.subscribe<AutostartCompletedEvent>('autostart.completed', handler, options),
+  }
+
+  readonly shortcuts = {
+    list: () => this.rpc<ShortcutState[]>('shortcuts.list'),
+    register: ({ id, keys }: { id: string; keys: string }) =>
+      this.rpc<boolean>('shortcuts.register', { id, keys }),
+    unregister: (id: string) => this.rpc<boolean>('shortcuts.unregister', { id }),
+    onAction: <T = unknown>(
+      handler: (event: ShortcutActionEvent<T>) => void,
+      options?: SubscribeOptions
+    ): Promise<Subscription> => {
+      if (!this.appId) throw new AkbuzatConfigError('Missing AKBUZAT_APP_ID')
+      return this.events.subscribe<ShortcutActionEvent<T>>(
+        `shortcuts.action.${this.appId}`,
+        (msg) => handler(msg.data),
+        options
+      )
+    },
   }
 
   /**

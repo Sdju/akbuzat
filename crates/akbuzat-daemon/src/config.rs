@@ -691,6 +691,8 @@ pub struct AppConfig {
     pub static_site: Option<StaticConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TraySpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shortcuts: Vec<akbuzat_core::shortcut::Shortcut>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub domain: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -780,6 +782,16 @@ impl AppConfig {
         }
         if !self.ready_path.starts_with('/') {
             return Err(format!("app '{}': ready_path must start with '/'", self.id).into());
+        }
+        let mut ids = std::collections::HashSet::new();
+        let mut keys = std::collections::HashSet::new();
+        for shortcut in &self.shortcuts {
+            let code = shortcut
+                .validate()
+                .map_err(|err| format!("{}: {err}", self.id))?;
+            if self.shortcuts.len() > 32 || !ids.insert(&shortcut.id) || !keys.insert(code) {
+                return Err(format!("{}: duplicate or excessive shortcuts", self.id).into());
+            }
         }
         if let Some(spec) = &self.tray {
             spec.validate()

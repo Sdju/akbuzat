@@ -1,5 +1,5 @@
 /**
- * Complete TypeScript types for Akbuzat API v1 (all 33 JSON-RPC methods, events, tray, autostart, config).
+ * Complete TypeScript types for Akbuzat API v1 (JSON-RPC methods, events, tray, autostart, config).
  */
 
 export type JsonObject = Record<string, unknown>
@@ -116,6 +116,7 @@ export interface AppConfig {
   compose?: ComposeConfig
   static?: StaticConfig
   tray?: TraySpec
+  shortcuts?: Array<{ id: string; keys: string; action: TrayAction }>
   domain?: string
   aliases?: string[]
   wildcard?: boolean
@@ -354,6 +355,21 @@ export interface TrayListResponse {
   backend: string
   available: boolean
   apps: TrayState[]
+}
+
+export interface ShortcutState {
+  app: string
+  id: string
+  keys: string
+  dynamic: boolean
+  status: 'pending' | 'active' | 'conflict' | 'rejected' | 'unavailable' | 'denied'
+}
+
+export interface ShortcutActionEvent<T = unknown> {
+  app: string
+  shortcut: string
+  id: string
+  data: T | null
 }
 
 export interface TrayActionEvent<T = unknown> {

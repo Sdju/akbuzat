@@ -81,6 +81,7 @@ pub struct Instance {
 impl Instance {
     pub fn new(app: AppConfig, endpoint: Endpoint, domains: Option<AppDomains>) -> Self {
         let session = SharedSession::default();
+        session.lock().unwrap().shortcuts.configure(&app.shortcuts);
 
         let endpoint_for_service = endpoint.http_base_url();
         Self {
@@ -296,6 +297,12 @@ impl Instance {
             self.detached = true;
             self.defer();
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn kill_child_for_test(&mut self) -> Result<()> {
+        self.child.as_mut().ok_or("missing child")?.0.kill().await?;
+        Ok(())
     }
 
     pub fn running(&mut self) -> bool {
@@ -599,17 +606,20 @@ impl Instance {
 
 /// Ensures `id` and all of its transitive `depends_on` dependencies are started in topological order.
 pub async fn ensure_with_deps(reg: &Registry, id: &str, nav: bool) -> Result<bool> {
-    let instance = {
-        let map = reg.read().unwrap();
-        map.get(id).cloned()
+    if nav && !ensure_dependencies(reg, id).await? {
+        return Ok(false);
     }
-    .ok_or_else(|| format!("unknown app '{id}'"))?;
+    let instance = reg
+        .read()
+        .unwrap()
+        .get(id)
+        .cloned()
+        .ok_or_else(|| format!("unknown app '{id}'"))?;
+    let mut app = instance.lock().await;
+    app.ensure(nav).await
+}
 
-    if !nav {
-        let mut app = instance.lock().await;
-        return app.ensure(false).await;
-    }
-
+pub(crate) async fn ensure_dependencies(reg: &Registry, id: &str) -> Result<bool> {
     // Collect dependency chain in topological start order (dependencies first).
     let mut order = Vec::new();
     let mut visited = HashSet::new();
@@ -637,7 +647,7 @@ pub async fn ensure_with_deps(reg: &Registry, id: &str, nav: bool) -> Result<boo
         }
     }
 
-    for dep_id in &order {
+    for dep_id in order.iter().filter(|dep| dep.as_str() != id) {
         let entry = {
             let map = reg.read().unwrap();
             map.get(dep_id).cloned()

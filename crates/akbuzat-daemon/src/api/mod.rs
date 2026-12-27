@@ -8,6 +8,7 @@ mod events;
 mod remote;
 mod remote_proxy;
 mod services;
+pub(crate) mod shortcuts;
 mod transport;
 mod tray;
 mod ui;
@@ -150,6 +151,7 @@ pub(crate) struct Api {
     pub(crate) pending: services::PendingOperations,
     pub(crate) events: broadcast::Sender<Value>,
     pub(crate) client: reqwest::Client,
+    shortcuts_changed: Arc<tokio::sync::Notify>,
     pub(crate) tray: Arc<TrayManager>,
     pub(crate) autostart: Arc<AutostartManager>,
     pub(crate) allowed_ui_hosts: RwLock<HashSet<String>>,
@@ -189,6 +191,7 @@ impl Api {
 }
 
 pub struct RouterBundle {
+    pub(crate) shortcuts: shortcuts::Worker,
     pub local_router: axum::Router,
     pub container_rpc_router: axum::Router,
     pub events: broadcast::Sender<Value>,
@@ -229,6 +232,7 @@ pub fn router(
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
+        shortcuts_changed: Default::default(),
         tray,
         autostart,
         allowed_ui_hosts: RwLock::new(allowed_ui_hosts),
@@ -239,6 +243,7 @@ pub fn router(
     });
     tokio::spawn(remote::watch(api.grants.clone(), api.clone()));
     Ok(RouterBundle {
+        shortcuts: shortcuts::start(api.clone()),
         local_router: transport::router(api.clone()).merge(ui::router(api.clone())),
         container_rpc_router: transport::bearer_only_router(api),
         events,

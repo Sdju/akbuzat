@@ -19,6 +19,7 @@ pub type SharedSession = Arc<Mutex<Session>>;
 
 #[derive(Default)]
 pub struct Session {
+    pub(crate) shortcuts: crate::api::shortcuts::Bindings,
     pub token: Option<String>,
     pub permissions: Vec<String>,
     leases: HashMap<String, Lease>,
@@ -35,6 +36,7 @@ struct Lease {
 
 impl Session {
     pub fn reset(&mut self) {
+        self.shortcuts.reset();
         self.token = None;
         self.leases.clear();
         self.calls = 0;

@@ -68,6 +68,9 @@ pub const METHODS: &[(&str, &str)] = &[
     ("events.emit", "topic data?"),
     ("events.subscribe", "topic"),
     ("events.unsubscribe", "topic"),
+    ("shortcuts.list", ""),
+    ("shortcuts.register", "id keys"),
+    ("shortcuts.unregister", "id"),
     ("tray.list", ""),
     ("tray.get", "app?"),
     (

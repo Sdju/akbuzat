@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 impl Api {
     pub(crate) fn events_emit(&self, caller: &Caller<'_>, params: &Value) -> Reply {
         let topic = required_string(params, "topic")?;
-        if !caller.allows(&event_emit_scope(topic)) {
+        if topic.starts_with("shortcuts.action.") || !caller.allows(&event_emit_scope(topic)) {
             return Err(PERMISSION_DENIED);
         }
         let _ = self.events.send(json!({

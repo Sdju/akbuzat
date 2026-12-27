@@ -145,7 +145,17 @@ async fn handle(
                     let allowed_own_tray = caller.app().is_some_and(|app| {
                         caller.allows(TRAY_MANAGE) && topic == tray_action_topic(app)
                     });
-                    if !allowed_own_tray && !caller.allows(&event_subscribe_scope(topic)) {
+                    let own_shortcut = caller.app().is_some_and(|app| {
+                        caller.allows(akbuzat_core::permissions::SHORTCUTS_MANAGE)
+                            && topic == super::shortcuts::topic(app)
+                    });
+                    if topic.starts_with("shortcuts.action.") && !own_shortcut {
+                        return Err(PERMISSION_DENIED);
+                    }
+                    if !own_shortcut
+                        && !allowed_own_tray
+                        && !caller.allows(&event_subscribe_scope(topic))
+                    {
                         return Err(PERMISSION_DENIED);
                     }
                     if method == "events.subscribe" {
@@ -165,8 +175,17 @@ async fn handle(
 async fn stream(mut socket: WebSocket, api: Arc<Api>, token: String) {
     let mut events = api.events.subscribe();
     let mut topics = HashSet::new();
+    let app = api
+        .identify(&token)
+        .and_then(|c| c.app().map(str::to_owned))
+        .unwrap_or_default();
+    let shortcut_topic = super::shortcuts::topic(&app);
     loop {
         let value = tokio::select! {
+            action = api.next_shortcut(&token, &app), if topics.contains(&shortcut_topic) => {
+                let Some(action) = action else { break };
+                Some(event_notification(&action))
+            },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
                     handle(&api, &token, text.as_bytes(), Some(&mut topics)).await

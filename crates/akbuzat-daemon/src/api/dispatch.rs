@@ -48,6 +48,21 @@ impl Api {
                     .control
                     .as_ref()
                     .ok_or(akbuzat_core::rpc::INTERNAL_ERROR)?;
+                let _grant = if method == "permissions.list" {
+                    None
+                } else {
+                    let id = required_string(params, "id")?;
+                    let lock = self
+                        .sessions
+                        .read()
+                        .unwrap()
+                        .get(id)
+                        .map(|s| s.lock().unwrap().shortcuts.grant_lock.clone());
+                    match lock {
+                        Some(lock) => Some(lock.write_owned().await),
+                        None => None,
+                    }
+                };
                 let apps = control.config.read().unwrap().apps.clone();
                 let dir = control.runtime_dir.clone();
                 let operation = method.to_owned();
@@ -62,6 +77,7 @@ impl Api {
                     let instance = self.reg.read().unwrap().get(id).cloned();
                     if let Some(instance) = instance {
                         instance.lock().await.stop().await;
+                        self.shortcuts_changed.notify_one();
                     }
                 }
                 Ok(result)
@@ -91,6 +107,9 @@ impl Api {
             "services.cancel" => self.services_cancel(caller, required_string(params, "id")?),
             "services.call" => self.services_call(caller, params).await,
             "events.emit" => self.events_emit(caller, params),
+            "shortcuts.list" | "shortcuts.register" | "shortcuts.unregister" => {
+                self.shortcuts_rpc(caller, method, params)
+            }
             "tray.list" => self.tray_list(caller),
             "tray.get" => self.tray_get(caller, params),
             "tray.set" => self.tray_set(caller, params),
@@ -101,14 +120,14 @@ impl Api {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::{runtime::process::Registry, state::session::SharedSession};
     use akbuzat_tunnel::GrantStore;
     use std::{collections::HashMap, sync::RwLock};
     use tokio::sync::broadcast;
 
-    fn test_api(permissions: &[&str]) -> (Api, SharedSession) {
+    pub(in crate::api) fn test_api(permissions: &[&str]) -> (Api, SharedSession) {
         let session = SharedSession::default();
         {
             let mut s = session.lock().unwrap();
@@ -124,6 +143,7 @@ mod tests {
             pending: Default::default(),
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
+            shortcuts_changed: Default::default(),
             tray: crate::tray::TrayManager::noop(&[]),
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),

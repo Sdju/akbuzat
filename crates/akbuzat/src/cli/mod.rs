@@ -209,6 +209,12 @@ pub enum RpcCommand {
         command: EventsCommand,
     },
 
+    /// Inspect global shortcuts or manage the calling application's bindings.
+    Shortcuts {
+        #[command(subcommand)]
+        command: ShortcutCommand,
+    },
+
     /// Manage system tray icons and menus for applications.
     Tray {
         #[command(subcommand)]
@@ -217,6 +223,13 @@ pub enum RpcCommand {
 
     /// Call any JSON-RPC method directly by full name.
     Call(CallArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ShortcutCommand {
+    List,
+    Register { id: String, keys: String },
+    Unregister { id: String },
 }
 
 pub async fn execute(cli: Cli) -> Result<()> {
@@ -298,6 +311,19 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Lifecycle { command } => lifecycle::run(command, ctx).await,
         RpcCommand::Services { command } => services::run(command, ctx).await,
         RpcCommand::Events { command } => events::run(command, ctx).await,
+        RpcCommand::Shortcuts { command } => {
+            use serde_json::json;
+            match command {
+                ShortcutCommand::List => ctx.call("shortcuts.list", json!({})).await,
+                ShortcutCommand::Register { id, keys } => {
+                    ctx.call("shortcuts.register", json!({ "id": id, "keys": keys }))
+                        .await
+                }
+                ShortcutCommand::Unregister { id } => {
+                    ctx.call("shortcuts.unregister", json!({ "id": id })).await
+                }
+            }
+        }
         RpcCommand::Tray { command } => tray::run(command, ctx).await,
         RpcCommand::Call(args) => meta::run_call(args, ctx).await,
     }

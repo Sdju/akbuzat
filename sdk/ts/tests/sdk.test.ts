@@ -230,6 +230,10 @@ async function startMockDaemon(expectedToken = 'test-token') {
           available: false,
           tray: { title: params.title ?? 'My IDE' },
         }
+      case 'shortcuts.list':
+        return []
+      case 'shortcuts.register':
+      case 'shortcuts.unregister':
       case 'tray.clear':
         return true
       case 'clients.list':
@@ -448,6 +452,9 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       })
       assert.equal(trayState.active, true)
       assert.equal(await client.tray.clear(), true)
+      assert.deepEqual(await client.shortcuts.list(), [])
+      assert.equal(await client.shortcuts.register({ id: 'palette', keys: 'Ctrl+Alt+Space' }), true)
+      assert.equal(await client.shortcuts.unregister('palette'), true)
 
       await assert.rejects(
         () => client.apps.get('missing'),
@@ -509,6 +516,11 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
     })
     try {
       const receivedA: unknown[] = []
+      const hotkeys: string[] = []
+      const subShortcut = await client.shortcuts.onAction((ev) => hotkeys.push(ev.id))
+      daemon.broadcastEvent('shortcuts.action.myide', '@shortcuts', {
+        app: 'myide', shortcut: 'palette', id: 'palette.toggle', data: null,
+      })
       const trayEvents: unknown[] = []
 
       const subA = await client.events.subscribe('demo.a', (ev) => receivedA.push(ev.data))
@@ -527,6 +539,8 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
 
       assert.deepEqual(receivedA, [{ step: 1 }])
       assert.equal(trayEvents.length, 1)
+      assert.deepEqual(hotkeys, ['palette.toggle'])
+      subShortcut.close()
 
       // Force disconnect -> verify auto-reconnect & re-subscribe
       for (const ws of daemon.wsClients) ws.socket.destroy()

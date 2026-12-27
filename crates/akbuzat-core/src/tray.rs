@@ -183,7 +183,7 @@ fn validate_icon(icon: &TrayIcon) -> std::result::Result<(), &'static str> {
     Ok(())
 }
 
-fn validate_action(action: &TrayAction) -> std::result::Result<(), &'static str> {
+pub fn validate_action(action: &TrayAction) -> std::result::Result<(), &'static str> {
     match action {
         TrayAction::OpenUrl { path: Some(path) } => {
             if !path.starts_with('/') || path.len() > 1024 {

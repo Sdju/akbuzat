@@ -1,6 +1,6 @@
 # SDK для интеграции с Akbuzat
 
-Akbuzat предоставляет три официальных SDK-пакета с единой моделью API v1 (все 33 метода JSON-RPC 2.0), автоопределением окружения, управлением удержаниями (`lifecycle`), потоковыми событиями по WebSocket, системным треем (`tray`) и готовыми помощниками для реализации HTTP/STDIO сервисов.
+Akbuzat предоставляет три официальных SDK-пакета с единой моделью API v1, автоопределением окружения, управлением удержаниями (`lifecycle`), потоковыми событиями по WebSocket, системным треем (`tray`) и готовыми помощниками для реализации HTTP/STDIO сервисов.
 
 | Экосистема | Пакет | Расположение | Зависимости | Документация |
 | --- | --- | --- | --- | --- |
@@ -8,13 +8,15 @@ Akbuzat предоставляет три официальных SDK-пакет�
 | **Python** (3.10+, sync + asyncio) | `akbuzat` | [sdk/python/](../sdk/python/) | 0 runtime-зависимостей | [sdk/python/README.md](../sdk/python/README.md) |
 | **Rust** (Tokio) | `akbuzat-sdk` | [crates/akbuzat-sdk/](../crates/akbuzat-sdk/) | Workspace crates | [crates/akbuzat-sdk/README.md](../crates/akbuzat-sdk/README.md) |
 
+Для [глобальных сочетаний](api.md#глобальные-сочетания) в TypeScript есть `api.shortcuts`. В Rust и Python используйте прямые RPC-вызовы и подписку на события.
+
 ## Ключевые возможности всех пакетов
 
 1. **Автоопределение окружения и гибридный режим**:
    - Автоматически читают `AKBUZAT_API` + `AKBUZAT_TOKEN` внутри управляемого приложения или используют системное хранилище для `AKBUZAT_RUNTIME` в режиме оператора. В Python и TypeScript для этого требуется доверенный исполняемый файл `akbuzat` в `PATH`. Rust обращается к хранилищу напрямую.
    - `connectOptional()` (TS) / `connect_optional()` (Python) / `AkbuzatClient::try_from_env()` (Rust) возвращают `null`/`None`, если проект запущен автономно вне Akbuzat — код приложения работает одинаково в обоих режимах.
    - Разбор `{port}` / `{socket}` из аргументов командной строки и `AKBUZAT_PORT` через `parseAppEndpoint` / `parse_app_endpoint`.
-2. **Полное покрытие API v1 (33 метода)**:
+2. **Методы API v1**:
    - `api.*` (`methods`, `describe`, `schema`) и `self.get`
    - `apps.*` (`list`, `get`, `start`, `stop`, `logs`, `add`, `remove`) и `config.reload`
    - `autostart.*` (`status`, `run`, `set` + удобный `wait`)

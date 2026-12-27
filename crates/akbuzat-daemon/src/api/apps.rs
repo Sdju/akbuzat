@@ -210,6 +210,7 @@ impl Api {
         *control.config.write().unwrap() = next_config;
         self.tray
             .register_app(id.clone(), app_cfg.cwd.clone(), app_cfg.tray.clone());
+        self.shortcuts_changed.notify_one();
 
         if let Err(err) = control.reload_caddy(&self.reg).await {
             eprintln!("caddy reload after apps.add({id}) failed: {err}");
@@ -254,6 +255,7 @@ impl Api {
             inst.lock().await.stop().await;
         }
         self.tray.unregister_app(id);
+        self.shortcuts_changed.notify_one();
         *control.domains.write().unwrap() = next_domains.clone();
         *self.allowed_ui_hosts.write().unwrap() = next_domains.allowed_ui_hosts();
         *control.config.write().unwrap() = next_config;
@@ -363,6 +365,7 @@ impl Api {
         *control.domains.write().unwrap() = next_domains.clone();
         *self.allowed_ui_hosts.write().unwrap() = next_domains.allowed_ui_hosts();
         *control.config.write().unwrap() = next_config;
+        self.shortcuts_changed.notify_one();
 
         if let Err(err) = control.reload_caddy(&self.reg).await {
             eprintln!("caddy reload after config.reload failed: {err}");

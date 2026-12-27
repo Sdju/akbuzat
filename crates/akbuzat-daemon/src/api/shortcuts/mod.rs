@@ -29,7 +29,6 @@ struct Entry {
 
 #[derive(Default)]
 pub(crate) struct Bindings {
-    pub(super) grant_lock: Arc<tokio::sync::RwLock<()>>,
     entries: BTreeMap<String, Entry>,
     changed: Option<Arc<Notify>>,
     ready: Arc<Notify>,
@@ -251,7 +250,7 @@ impl Binding {
         };
         if !self.dynamic {
             // Serialize the grant check and launch with permission changes for this app.
-            let lock = self.session.lock().unwrap().shortcuts.grant_lock.clone();
+            let lock = self.session.lock().unwrap().grant_lock.clone();
             let _grant = lock.read().await;
             let previous = self.session.lock().unwrap().token.clone();
             if !grants.await.is_ok_and(|apps| apps.contains(&self.app))

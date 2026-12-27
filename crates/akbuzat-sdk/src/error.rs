@@ -24,6 +24,7 @@ pub mod rpc_code {
     pub const RELOAD_FAILED: i32 = -32014;
     pub const NOTIFICATIONS_UNAVAILABLE: i32 = -32015;
     pub const NOTIFICATION_LIMIT: i32 = -32016;
+    pub const SECRETS_UNAVAILABLE: i32 = -32017;
 }
 
 /// Result alias using [`SdkError`].

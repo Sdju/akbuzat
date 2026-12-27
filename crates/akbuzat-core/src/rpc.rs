@@ -31,6 +31,7 @@ pub const CONFIG_INVALID: RpcError = (-32013, "invalid configuration");
 pub const RELOAD_FAILED: RpcError = (-32014, "reload failed");
 pub const NOTIFICATIONS_UNAVAILABLE: RpcError = (-32015, "notifications unavailable");
 pub const NOTIFICATION_LIMIT: RpcError = (-32016, "notification limit reached");
+pub const SECRETS_UNAVAILABLE: RpcError = (-32017, "secret store unavailable");
 
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
@@ -70,6 +71,10 @@ pub const METHODS: &[(&str, &str)] = &[
     ("events.emit", "topic data?"),
     ("events.subscribe", "topic"),
     ("events.unsubscribe", "topic"),
+    ("secrets.available", ""),
+    ("secrets.get", "name"),
+    ("secrets.set", "name value"),
+    ("secrets.delete", "name"),
     ("notifications.show", "id title body? action?"),
     ("notifications.close", "id"),
     ("shortcuts.list", ""),
@@ -99,6 +104,12 @@ pub fn validate_method_params(method: &str, params: &Value) -> std::result::Resu
         return Err(INVALID_PARAMS);
     }
     Ok(())
+}
+
+pub const SECRET_MAX_BYTES: usize = 1024;
+
+pub fn valid_secret_value(value: &str) -> bool {
+    !value.is_empty() && value.len() <= SECRET_MAX_BYTES && !value.contains('\0')
 }
 
 pub fn required_string<'a>(params: &'a Value, key: &str) -> std::result::Result<&'a str, RpcError> {

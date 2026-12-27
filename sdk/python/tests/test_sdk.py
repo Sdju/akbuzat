@@ -333,6 +333,12 @@ class MockDaemon:
             return ok({"backend": "noop", "available": False, "apps": []})
         if method in ("tray.get", "tray.set"):
             return ok({"app": params.get("app", "myide"), "active": True, "dynamic": True, "backend": "noop", "available": False, "tray": {"title": params.get("title", "My IDE")}})
+        if method == "secrets.get":
+            return ok("fixture" if params["name"] == "key" else None)
+        if method == "secrets.set":
+            return ok(params == {"name": "key", "value": "fixture"})
+        if method in ("secrets.available", "secrets.delete"):
+            return ok(True)
         if method in ("tray.clear", "notifications.show", "notifications.close"):
             return ok(True)
         if method == "clients.list":
@@ -415,6 +421,11 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.clients.qr("phone")["dataUrl"] == "data:image/png;base64,phone"
         assert client.clients.revoke("phone") is True
 
+        assert client.secrets.available() is True
+        assert client.secrets.set("key", "fixture") is True
+        assert client.secrets.get("key") == "fixture"
+        assert client.secrets.get("missing") is None
+        assert client.secrets.delete("key") is True
         assert client.notifications.show("job", "Done", path="/jobs") is True
         assert client.notifications.close("job") is True
         tray_state = client.tray.set(
@@ -460,6 +471,11 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
 def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
     async def run() -> None:
         async with AsyncAkbuzatClient(api_url=daemon.api_url, token="test-token", app_id="myide") as client:
+            assert await client.secrets.available() is True
+            assert await client.secrets.set("key", "fixture") is True
+            assert await client.secrets.get("key") == "fixture"
+            assert await client.secrets.get("missing") is None
+            assert await client.secrets.delete("key") is True
             assert await client.notifications.show("job", "Done") is True
             assert await client.notifications.close("job") is True
             assert await client.apps.list() == ["myide", "postgres"]

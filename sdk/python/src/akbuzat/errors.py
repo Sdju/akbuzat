@@ -26,6 +26,7 @@ class RpcErrorCode(IntEnum):
     RELOAD_FAILED = -32014
     NOTIFICATIONS_UNAVAILABLE = -32015
     NOTIFICATION_LIMIT = -32016
+    SECRETS_UNAVAILABLE = -32017
 
 
 class AkbuzatError(Exception):

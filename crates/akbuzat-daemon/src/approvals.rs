@@ -98,9 +98,79 @@ pub fn effective(grants: &Approvals, app: &AppConfig) -> Vec<String> {
         .unwrap_or_default()
 }
 
+// Capture the launch identity once. Recomputing it on RPC would let a running
+// process switch namespaces by replacing the executable on disk.
+pub fn secret_scope(runtime: &Path, app: &AppConfig) -> Result<String> {
+    let executable = if app.runtime == crate::config::AppRuntime::Process {
+        let program = Path::new(&app.argv[0]);
+        let path = if program.components().count() > 1 {
+            app.cwd.join(program)
+        } else {
+            let paths = app
+                .env
+                .get("PATH")
+                .map(std::ffi::OsString::from)
+                .or_else(|| std::env::var_os("PATH"))
+                .ok_or("missing PATH")?;
+            std::env::split_paths(&paths)
+                .map(|dir| app.cwd.join(dir).join(program))
+                .map(|path| {
+                    if cfg!(windows) && path.extension().is_none() {
+                        path.with_extension("exe")
+                    } else {
+                        path
+                    }
+                })
+                .find(|path| {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        path.metadata()
+                            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                    }
+                    #[cfg(not(unix))]
+                    path.is_file()
+                })
+                .ok_or("missing executable")?
+        };
+        Some(akbuzat_credentials::file_fingerprint(&path)?)
+    } else {
+        None
+    };
+    Ok(fingerprint(&serde_json::to_vec(&(
+        runtime.canonicalize()?,
+        Approval::new(app)?.launch,
+        executable,
+    ))?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn secrets_follow_the_runtime_launch_and_executable() {
+        let dir = std::env::temp_dir().join(akbuzat_core::crypto::token().unwrap());
+        std::fs::create_dir(&dir).unwrap();
+        let mut app: AppConfig = toml::from_str("id='demo'\nargv=['./app']").unwrap();
+        app.cwd = dir.clone();
+        let file = dir.join("app");
+        std::fs::write(&file, "v1").unwrap();
+        let scope = secret_scope(&dir, &app).unwrap();
+        app.permissions.push("secrets.read".into());
+        assert_eq!(scope, secret_scope(&dir, &app).unwrap());
+        assert_ne!(scope, secret_scope(dir.parent().unwrap(), &app).unwrap());
+        app.id = "other".into();
+        assert_ne!(scope, secret_scope(&dir, &app).unwrap());
+        app.id = "demo".into();
+        app.argv.push("--other".into());
+        assert_ne!(scope, secret_scope(&dir, &app).unwrap());
+        app.argv.pop();
+        std::fs::write(&file, "v2").unwrap();
+        assert_ne!(scope, secret_scope(&dir, &app).unwrap());
+        std::fs::remove_file(file).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
     #[test]
     fn approval_is_bound_to_launch_and_only_permits_requested_subset() {
         let mut app: AppConfig =

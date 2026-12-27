@@ -8,6 +8,7 @@ mod events;
 pub(crate) mod notifications;
 mod remote;
 mod remote_proxy;
+mod secrets;
 mod services;
 pub(crate) mod shortcuts;
 mod transport;

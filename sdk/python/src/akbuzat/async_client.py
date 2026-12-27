@@ -292,6 +292,23 @@ class _AsyncEventsNamespace:
         return AsyncSubscription(topic, ws)
 
 
+class _AsyncSecretsNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def available(self) -> bool:
+        return await self._client.rpc("secrets.available", {})
+
+    async def get(self, name: str) -> str | None:
+        return await self._client.rpc("secrets.get", {"name": name})
+
+    async def set(self, name: str, value: str) -> bool:
+        return await self._client.rpc("secrets.set", {"name": name, "value": value})
+
+    async def delete(self, name: str) -> bool:
+        return await self._client.rpc("secrets.delete", {"name": name})
+
+
 class _AsyncNotificationsNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -424,6 +441,7 @@ class AsyncAkbuzatClient:
         self.lifecycle = _AsyncLifecycleNamespace(self)
         self.services = _AsyncServicesNamespace(self)
         self.events = _AsyncEventsNamespace(self)
+        self.secrets = _AsyncSecretsNamespace(self)
         self.notifications = _AsyncNotificationsNamespace(self)
         self.tray = _AsyncTrayNamespace(self)
         self.clients = _AsyncClientsNamespace(self)

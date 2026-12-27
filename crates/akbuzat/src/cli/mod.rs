@@ -10,6 +10,7 @@ mod lifecycle;
 mod meta;
 mod permissions;
 mod remote;
+mod secrets;
 mod services;
 mod tray;
 
@@ -209,6 +210,11 @@ pub enum RpcCommand {
         command: EventsCommand,
     },
 
+    /// Manage the calling application's secrets.
+    Secrets {
+        #[command(subcommand)]
+        command: secrets::SecretCommand,
+    },
     /// Show or close a notification for the calling application.
     Notifications {
         #[command(subcommand)]
@@ -331,6 +337,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Lifecycle { command } => lifecycle::run(command, ctx).await,
         RpcCommand::Services { command } => services::run(command, ctx).await,
         RpcCommand::Events { command } => events::run(command, ctx).await,
+        RpcCommand::Secrets { command } => secrets::run(command, ctx).await,
         RpcCommand::Notifications { command } => {
             use serde_json::json;
             match command {

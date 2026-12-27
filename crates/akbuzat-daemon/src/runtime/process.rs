@@ -386,15 +386,30 @@ impl Instance {
                 .runtime_dir
                 .clone()
                 .ok_or("missing approval directory")?;
-            let grants = tokio::task::spawn_blocking(move || crate::approvals::read(&dir)).await?;
-            let permissions = crate::approvals::effective(&grants, &self.app);
+            let app = self.app.clone();
+            let (permissions, scope) = tokio::task::spawn_blocking(move || {
+                use akbuzat_core::permissions::{SECRETS_READ, SECRETS_WRITE};
+                let permissions = crate::approvals::effective(&crate::approvals::read(&dir), &app);
+                let scope = if permissions
+                    .iter()
+                    .any(|p| matches!(p.as_str(), "admin" | SECRETS_READ | SECRETS_WRITE))
+                {
+                    crate::approvals::secret_scope(&dir, &app).ok()
+                } else {
+                    None
+                };
+                (permissions, scope)
+            })
+            .await?;
             if permissions.len() != self.app.permissions.len() {
                 eprintln!(
                     "{}: some requested permissions are not approved",
                     self.app.id
                 );
             }
-            self.session.lock().unwrap().permissions = permissions;
+            let mut session = self.session.lock().unwrap();
+            session.secret_scope = scope;
+            session.permissions = permissions;
         }
         let credential = token()?;
         self.service_token = token()?;

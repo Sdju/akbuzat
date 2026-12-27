@@ -102,11 +102,13 @@ version = "0.1.0"
 dependencies = [
  "akbuzat-core",
  "akbuzat-credentials",
+ "akbuzat-sdk",
  "akbuzat-tunnel",
  "axum",
  "base64",
  "clap",
  "futures-util",
+ "keyring",
  "libc",
  "reqwest",
  "serde",

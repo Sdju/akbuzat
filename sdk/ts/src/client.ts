@@ -292,6 +292,13 @@ export class AkbuzatClient implements Disposable {
     ) => this.events.subscribe<AutostartCompletedEvent>('autostart.completed', handler, options),
   }
 
+  readonly secrets = {
+    available: () => this.rpc<boolean>('secrets.available', {}),
+    get: (name: string) => this.rpc<string | null>('secrets.get', { name }),
+    set: (name: string, value: string) => this.rpc<boolean>('secrets.set', { name, value }),
+    delete: (name: string) => this.rpc<boolean>('secrets.delete', { name }),
+  }
+
   readonly notifications = {
     show: (message: NotificationSpec) => this.rpc<boolean>('notifications.show', { ...message }),
     close: (id: string) => this.rpc<boolean>('notifications.close', { id }),

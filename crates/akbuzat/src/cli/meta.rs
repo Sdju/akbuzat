@@ -114,6 +114,12 @@ pub(crate) async fn run_self(command: SelfCommand, ctx: ExecContext<'_>) -> Resu
 }
 
 pub(crate) async fn run_call(args: CallArgs, ctx: ExecContext<'_>) -> Result<()> {
+    if args.method.starts_with("secrets.") {
+        super::secrets::check_local(ctx)?;
+        if args.method == "secrets.set" && !args.stdin {
+            return Err("use secrets set NAME or call secrets.set --stdin".into());
+        }
+    }
     let params = if args.stdin {
         let value = read_stdin_json().await?;
         if !value.is_object() {

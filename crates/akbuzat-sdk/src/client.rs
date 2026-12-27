@@ -370,6 +370,23 @@ impl AkbuzatClient {
     }
 
     // -----------------------------------------------------------------------
+    pub async fn secrets_available(&self) -> SdkResult<bool> {
+        self.rpc("secrets.available", json!({})).await
+    }
+
+    pub async fn secrets_get(&self, name: &str) -> SdkResult<Option<String>> {
+        self.rpc("secrets.get", json!({"name":name})).await
+    }
+
+    pub async fn secrets_set(&self, name: &str, value: &str) -> SdkResult<bool> {
+        self.rpc("secrets.set", json!({"name":name,"value":value}))
+            .await
+    }
+
+    pub async fn secrets_delete(&self, name: &str) -> SdkResult<bool> {
+        self.rpc("secrets.delete", json!({"name":name})).await
+    }
+
     // System notifications
     pub async fn notifications_show(&self, message: &crate::Notification) -> SdkResult<bool> {
         self.rpc("notifications.show", json!(message)).await

@@ -297,6 +297,23 @@ class _EventsNamespace:
         return Subscription(topic, ws)
 
 
+class _SecretsNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def available(self) -> bool:
+        return self._client.rpc("secrets.available", {})
+
+    def get(self, name: str) -> str | None:
+        return self._client.rpc("secrets.get", {"name": name})
+
+    def set(self, name: str, value: str) -> bool:
+        return self._client.rpc("secrets.set", {"name": name, "value": value})
+
+    def delete(self, name: str) -> bool:
+        return self._client.rpc("secrets.delete", {"name": name})
+
+
 class _NotificationsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -439,6 +456,7 @@ class AkbuzatClient:
         self.lifecycle = _LifecycleNamespace(self)
         self.services = _ServicesNamespace(self)
         self.events = _EventsNamespace(self)
+        self.secrets = _SecretsNamespace(self)
         self.notifications = _NotificationsNamespace(self)
         self.tray = _TrayNamespace(self)
         self.clients = _ClientsNamespace(self)

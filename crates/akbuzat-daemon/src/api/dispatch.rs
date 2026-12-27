@@ -57,7 +57,7 @@ impl Api {
                         .read()
                         .unwrap()
                         .get(id)
-                        .map(|s| s.lock().unwrap().shortcuts.grant_lock.clone());
+                        .map(|s| s.lock().unwrap().grant_lock.clone());
                     match lock {
                         Some(lock) => Some(lock.write_owned().await),
                         None => None,
@@ -107,6 +107,9 @@ impl Api {
             "services.cancel" => self.services_cancel(caller, required_string(params, "id")?),
             "services.call" => self.services_call(caller, params).await,
             "events.emit" => self.events_emit(caller, params),
+            "secrets.available" | "secrets.get" | "secrets.set" | "secrets.delete" => {
+                self.secrets_rpc(caller, method, params).await
+            }
             "notifications.show" | "notifications.close" => {
                 self.notifications_rpc(caller, method, params).await
             }

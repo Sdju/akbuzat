@@ -232,6 +232,12 @@ async function startMockDaemon(expectedToken = 'test-token') {
         }
       case 'shortcuts.list':
         return []
+      case 'secrets.get':
+        return params.name === 'key' ? 'fixture' : null
+      case 'secrets.set':
+        return params.name === 'key' && params.value === 'fixture'
+      case 'secrets.available':
+      case 'secrets.delete':
       case 'notifications.show':
       case 'notifications.close':
       case 'shortcuts.register':
@@ -454,6 +460,11 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       })
       assert.equal(trayState.active, true)
       assert.equal(await client.tray.clear(), true)
+      assert.equal(await client.secrets.available(), true)
+      assert.equal(await client.secrets.set('key', 'fixture'), true)
+      assert.equal(await client.secrets.get('key'), 'fixture')
+      assert.equal(await client.secrets.get('missing'), null)
+      assert.equal(await client.secrets.delete('key'), true)
       assert.equal(await client.notifications.show({ id: 'job', title: 'Done', action: { type: 'open_url', path: '/jobs' } }), true)
       assert.equal(await client.notifications.close('job'), true)
       assert.deepEqual(await client.shortcuts.list(), [])

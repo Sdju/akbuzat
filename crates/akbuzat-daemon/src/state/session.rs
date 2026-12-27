@@ -22,6 +22,8 @@ pub struct Session {
     #[cfg(target_os = "linux")]
     pub(crate) notifications: Option<tokio::sync::mpsc::Sender<crate::api::notifications::Request>>,
     pub(crate) shortcuts: crate::api::shortcuts::Bindings,
+    pub grant_lock: Arc<tokio::sync::RwLock<()>>,
+    pub secret_scope: Option<String>,
     pub token: Option<String>,
     pub permissions: Vec<String>,
     leases: HashMap<String, Lease>,
@@ -41,6 +43,7 @@ impl Session {
         self.shortcuts.reset();
         #[cfg(target_os = "linux")]
         self.notifications.take();
+        self.secret_scope = None;
         self.token = None;
         self.leases.clear();
         self.calls = 0;

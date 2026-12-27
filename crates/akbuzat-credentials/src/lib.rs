@@ -9,6 +9,9 @@ use ring::{digest, hmac};
 use serde::{Deserialize, Serialize};
 use std::{fs, io::Write, path::Path};
 
+mod secrets;
+pub use secrets::{file_fingerprint, SecretEntry};
+
 fn entry(dir: &Path, purpose: &str) -> Result<Entry> {
     if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
         return Err("no supported OS credential store on this platform".into());

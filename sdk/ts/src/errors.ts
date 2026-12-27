@@ -23,6 +23,7 @@ export const RpcErrorCode = {
   RELOAD_FAILED: -32014,
   NOTIFICATIONS_UNAVAILABLE: -32015,
   NOTIFICATION_LIMIT: -32016,
+  SECRETS_UNAVAILABLE: -32017,
 } as const
 
 export type RpcErrorCodeValue = (typeof RpcErrorCode)[keyof typeof RpcErrorCode] | number

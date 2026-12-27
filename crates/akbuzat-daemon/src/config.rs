@@ -26,6 +26,70 @@ pub struct Config {
     pub domains: DomainsConfig,
     #[serde(default, skip_serializing_if = "AutostartConfig::is_default")]
     pub autostart: AutostartConfig,
+    #[serde(default, skip_serializing_if = "HubClientConfig::is_default")]
+    pub hub: HubClientConfig,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HubClientConfig {
+    /// Default Hub relay URL (e.g. `wss://hub.example.com`) used in UI and CLI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Optional registration token sent when opening `/v1/listen/*` to the Hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// Environment variable holding the registration token (defaults to `AKBUZAT_HUB_TOKEN`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_env: Option<String>,
+}
+
+impl HubClientConfig {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn normalized_url(&self) -> Option<String> {
+        self.url
+            .as_deref()
+            .map(|u| u.trim().trim_end_matches('/').to_owned())
+            .filter(|u| !u.is_empty())
+    }
+
+    pub fn resolved_token(&self) -> Option<String> {
+        if let Some(tok) = self
+            .token
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(tok.to_owned());
+        }
+        let env_name = self
+            .token_env
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("AKBUZAT_HUB_TOKEN");
+        std::env::var(env_name)
+            .ok()
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        if let Some(url) = self.normalized_url() {
+            let probe = akbuzat_core::peer::Peer {
+                hub: url,
+                route: "0".repeat(64),
+                public: [0; 32],
+            };
+            probe
+                .ws_url("listen")
+                .map_err(|e| format!("invalid hub.url: {e}"))?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -172,6 +236,7 @@ impl Config {
     /// Validates all apps, runtime definitions, dependency graph, services, domains, and autostart settings.
     pub fn validate(&self) -> Result<ResolvedDomains> {
         self.autostart.validate()?;
+        self.hub.validate()?;
         let mut seen = HashSet::new();
         for app in &self.apps {
             if !akbuzat_core::id::is_valid_app_id(&app.id) {

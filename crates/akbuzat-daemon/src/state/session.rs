@@ -23,6 +23,7 @@ pub struct Session {
     pub permissions: Vec<String>,
     leases: HashMap<String, Lease>,
     pub calls: usize,
+    remote_until: Option<Instant>,
 }
 
 struct Lease {
@@ -37,16 +38,28 @@ impl Session {
         self.token = None;
         self.leases.clear();
         self.calls = 0;
+        self.remote_until = None;
+    }
+
+    pub fn touch_remote(&mut self, ttl_secs: u64) {
+        let next = Instant::now() + Duration::from_secs(ttl_secs);
+        self.remote_until = Some(match self.remote_until {
+            Some(existing) if existing > next => existing,
+            _ => next,
+        });
     }
 
     fn expire(&mut self) {
         self.leases
             .retain(|_, lease| lease.expires > Instant::now());
+        if self.remote_until.is_some_and(|t| t <= Instant::now()) {
+            self.remote_until = None;
+        }
     }
 
     pub fn held(&mut self) -> bool {
         self.expire();
-        self.calls > 0 || !self.leases.is_empty()
+        self.calls > 0 || !self.leases.is_empty() || self.remote_until.is_some()
     }
 
     pub fn list(&mut self) -> Value {

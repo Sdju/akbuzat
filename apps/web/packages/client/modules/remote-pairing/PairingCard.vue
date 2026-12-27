@@ -40,9 +40,14 @@ let scanController: AbortController | null = null;
 let mediaStream: MediaStream | null = null;
 
 const qrSupported = isQrDetectionSupported();
+const detectedHubUrl = computed(() => {
+  if (typeof window === "undefined") return "ws://127.0.0.1:4181";
+  const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${proto}//${window.location.host}`;
+});
 const pairCommand = computed(
   () =>
-    `akbuzat clients pair web-client ws://127.0.0.1:4181 ${publicKeyHex.value} apps.get.myide apps.start.myide services.echo.copy events.subscribe.@operator.demo.done`,
+    `akbuzat clients pair phone ${detectedHubUrl.value} ${publicKeyHex.value} apps.get.myide apps.start.myide apps.stop.myide apps.proxy.myide`,
 );
 
 async function copyKey() {
@@ -221,8 +226,8 @@ onBeforeUnmount(stopCamera);
 
           <label v-if="qrSupported" class="file-btn">
             <AppIcon name="upload" />
-            <span>PNG с QR</span>
-            <input type="file" accept="image/png,image/*" hidden @change="handleFileUpload" />
+            <span>Фото / PNG с QR</span>
+            <input type="file" accept="image/*" hidden @change="handleFileUpload" />
           </label>
         </UiInline>
       </form>

@@ -9,7 +9,13 @@ pub const TRAY_SOURCE: &str = "@tray";
 pub fn is_remote_rpc_method_allowed(method: &str) -> bool {
     matches!(
         method,
-        "apps.list" | "apps.get" | "apps.start" | "apps.stop" | "services.list" | "services.call"
+        "apps.list"
+            | "apps.get"
+            | "apps.start"
+            | "apps.stop"
+            | "services.list"
+            | "services.call"
+            | "proxy.session.create"
     )
 }
 
@@ -23,6 +29,10 @@ pub fn app_get_scope(id: &str) -> String {
 
 pub fn app_start_scope(id: &str) -> String {
     format!("apps.start.{id}")
+}
+
+pub fn app_proxy_scope(id: &str) -> String {
+    format!("apps.proxy.{id}")
 }
 
 pub fn client_qr_scope(id: &str) -> String {

@@ -47,6 +47,8 @@ impl Api {
                 self.clients_qr(caller, required_string(params, "id")?)
                     .await
             }
+            "hub.config" => self.hub_config(caller),
+            "proxy.session.create" => Err(PERMISSION_DENIED),
             "apps.list" => self.apps_list(caller),
             "apps.get" | "apps.start" | "apps.stop" => {
                 self.apps_control(caller, method, params).await
@@ -101,6 +103,9 @@ mod tests {
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),
             control: None,
+            hub_config: Default::default(),
+            remote_status: Default::default(),
+            ephemeral_proxies: Default::default(),
         };
         let caller = api.identify("app-secret").unwrap();
         for (method, params) in [

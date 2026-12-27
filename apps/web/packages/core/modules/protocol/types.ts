@@ -162,6 +162,7 @@ export const appStatusSchema = z.object({
   url: z.string().nullable().optional(),
   domains: z.array(z.string()).optional(),
   leases: z.array(leaseSchema).optional(),
+  proxyable: z.boolean().optional(),
 });
 
 export type AppStatus = z.infer<typeof appStatusSchema>;
@@ -209,15 +210,38 @@ export interface PeerInvitation {
   public: number[];
 }
 
+export const remoteClientStatusSchema = z.object({
+  state: z.string(),
+  activeSessions: z.number(),
+  lastConnectedAtMs: z.number().nullable().optional(),
+  lastError: z.string().nullable().optional(),
+});
+
+export type RemoteClientStatus = z.infer<typeof remoteClientStatusSchema>;
+
 export const pairedClientSummarySchema = z.object({
   id: z.string(),
   hub: z.string(),
   routePrefix: z.string(),
   publicHex: z.string(),
   permissions: z.array(z.string()),
+  status: remoteClientStatusSchema.optional(),
 });
 
 export type PairedClientSummary = z.infer<typeof pairedClientSummarySchema>;
+
+export const hubConfigSchema = z.object({
+  url: z.string().nullable(),
+  hasToken: z.boolean(),
+});
+
+export type HubConfigInfo = z.infer<typeof hubConfigSchema>;
+
+export interface ProxySessionResponse {
+  app: string;
+  invitation: PeerInvitation;
+  expiresAtMs: number;
+}
 
 export const operatorSessionSchema = z.object({
   authenticated: z.boolean(),

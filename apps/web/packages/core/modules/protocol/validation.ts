@@ -107,6 +107,7 @@ export const REMOTE_PERMISSION_TEMPLATES = [
   { group: "Приложения", prefix: "apps.get.", hint: "Видеть приложение и статус" },
   { group: "Приложения", prefix: "apps.start.", hint: "Запускать приложение" },
   { group: "Приложения", prefix: "apps.stop.", hint: "Останавливать приложение" },
+  { group: "Прокси", prefix: "apps.proxy.", hint: "Открывать веб-приложение через E2E Proxy" },
   { group: "Сервисы", prefix: "services.", hint: "Вызывать сервисный метод (name.method)" },
   {
     group: "События",

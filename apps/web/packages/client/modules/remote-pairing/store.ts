@@ -10,6 +10,7 @@ import {
   parsePeerInvitation,
   type PeerInvitation,
 } from "@akbuzat/core/modules/protocol/index.ts";
+import { closeAllTunnels, closeTunnel } from "../remote-transport/index.ts";
 
 export interface RemoteProfile {
   id: string;
@@ -69,6 +70,7 @@ export function initRemotePairing(): void {
 }
 
 export function regenerateIdentity(): void {
+  closeAllTunnels();
   const generated = generateKeypair();
   privateKeyHex.value = bytesToHex(generated.privateKey);
   try {
@@ -84,6 +86,7 @@ export function importPrivateKeyHex(hex: string): void {
     throw new Error("Приватный ключ должен состоять из 64 hex-символов");
   }
   publicKeyFromPrivate(hexToBytes(normalized));
+  closeAllTunnels();
   privateKeyHex.value = normalized;
   try {
     localStorage.setItem(KEY_STORAGE, normalized);
@@ -107,6 +110,10 @@ export function addRemoteProfile(name: string, rawInvitation: string): RemotePro
 }
 
 export function removeRemoteProfile(id: string): void {
+  const removed = profiles.value.find((p) => p.id === id);
+  if (removed && privateKeyHex.value) {
+    closeTunnel(removed.invitation, hexToBytes(privateKeyHex.value));
+  }
   profiles.value = profiles.value.filter((p) => p.id !== id);
   if (activeProfileId.value === id) {
     activeProfileId.value = profiles.value[0]?.id ?? null;

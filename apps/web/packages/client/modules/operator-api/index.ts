@@ -8,6 +8,7 @@ export {
   fetchAppLogs,
   fetchAutostartStatus,
   fetchClientQr,
+  fetchHubConfig,
   fetchOperatorSession,
   holdAppLease,
   listAppLeases,

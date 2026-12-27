@@ -63,10 +63,18 @@ const feodLint = createFeodConfig(feod, { rootDir: fileURLToPath(new URL(".", im
 
 export default defineConfig({
   build: {
+    assetsDir: "_akbuzat/assets",
     rolldownOptions: {
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         remote: fileURLToPath(new URL("./remote.html", import.meta.url)),
+        proxy: fileURLToPath(new URL("./proxy.html", import.meta.url)),
+        sw: fileURLToPath(new URL("./packages/client/app/sw-entry.ts", import.meta.url)),
+      },
+      output: {
+        entryFileNames(chunkInfo) {
+          return chunkInfo.name === "sw" ? "sw.js" : "_akbuzat/assets/[name]-[hash].js";
+        },
       },
     },
   },

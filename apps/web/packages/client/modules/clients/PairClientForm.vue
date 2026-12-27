@@ -24,13 +24,18 @@ type AccessPreset = "viewer" | "control" | "full" | "custom";
 const ACCESS_PRESETS: Array<{ id: Exclude<AccessPreset, "custom">; title: string; desc: string }> =
   [
     { id: "viewer", title: "Только просмотр", desc: "Видеть статус приложений" },
-    { id: "control", title: "Запуск и остановка", desc: "Управлять приложениями" },
-    { id: "full", title: "Полный доступ", desc: "Приложения, сервисы и события" },
+    {
+      id: "control",
+      title: "Управление и E2E Proxy",
+      desc: "Запуск, остановка и открытие приложений",
+    },
+    { id: "full", title: "Полный доступ", desc: "Приложения, E2E Proxy, сервисы и события" },
   ];
 
 const props = defineProps<{
   knownApps: string[];
   knownServices: string[];
+  defaultHubUrl?: string | null;
 }>();
 
 const emit = defineEmits<{
@@ -39,13 +44,23 @@ const emit = defineEmits<{
 
 const clientId = ref("");
 const publicKey = ref("");
-const hubUrl = ref("ws://127.0.0.1:4181");
+const hubUrl = ref(props.defaultHubUrl || "ws://127.0.0.1:4181");
+const hubTouched = ref(false);
 const preset = ref<AccessPreset>("control");
 const showAdvanced = ref(false);
 const selectedPermissions = ref<string[]>([]);
 const customPermissions = ref("");
 const busy = ref(false);
 const error = ref("");
+
+watch(
+  () => props.defaultHubUrl,
+  (next) => {
+    if (next && !hubTouched.value) {
+      hubUrl.value = next;
+    }
+  },
+);
 
 function scopesForPreset(kind: AccessPreset): string[] {
   if (kind === "viewer") {
@@ -56,6 +71,7 @@ function scopesForPreset(kind: AccessPreset): string[] {
       `apps.get.${app}`,
       `apps.start.${app}`,
       `apps.stop.${app}`,
+      `apps.proxy.${app}`,
     ]);
   }
   if (kind === "full") {
@@ -64,6 +80,7 @@ function scopesForPreset(kind: AccessPreset): string[] {
         `apps.get.${app}`,
         `apps.start.${app}`,
         `apps.stop.${app}`,
+        `apps.proxy.${app}`,
       ]),
       ...props.knownServices.map((svc) => `services.${svc}`),
       "events.subscribe.@operator.demo.done",
@@ -87,6 +104,7 @@ const allAvailableScopes = computed(() => [
     `apps.get.${app}`,
     `apps.start.${app}`,
     `apps.stop.${app}`,
+    `apps.proxy.${app}`,
   ]),
   ...props.knownServices.map((svc) => `services.${svc}`),
   "events.subscribe.@operator.demo.done",
@@ -217,6 +235,22 @@ async function submit() {
         </UiField>
       </div>
 
+      <UiField
+        v-slot="{ control }"
+        label="Адрес Hub Relay"
+        hint="Для доступа с телефона укажите wss://hub.example.com (можно задать по умолчанию в [hub] akbuzat.toml)"
+        :error="hubError"
+        required
+      >
+        <UiControl
+          v-bind="control"
+          v-model="hubUrl"
+          mono
+          placeholder="wss://hub.example.com"
+          @input="hubTouched = true"
+        />
+      </UiField>
+
       <div class="access-section">
         <span class="section-label">Уровень доступа</span>
         <div class="preset-grid">
@@ -238,24 +272,12 @@ async function submit() {
         <UiButton size="sm" appearance="quiet" @click="showAdvanced = !showAdvanced">
           <AppIcon :name="showAdvanced ? 'chevron-up' : 'chevron-down'" />
           <span>
-            {{
-              showAdvanced ? "Скрыть расширенные настройки" : "Расширенные настройки (Hub и права)"
-            }}
+            {{ showAdvanced ? "Скрыть точечные права" : "Точечная настройка прав" }}
           </span>
         </UiButton>
       </div>
 
       <div v-if="showAdvanced" class="advanced-box">
-        <UiField
-          v-slot="{ control }"
-          label="Адрес Hub Relay"
-          hint="По умолчанию локальный ws://127.0.0.1:4181; для интернета укажите wss://…"
-          :error="hubError"
-          required
-        >
-          <UiControl v-bind="control" v-model="hubUrl" mono placeholder="ws://127.0.0.1:4181" />
-        </UiField>
-
         <div v-if="allAvailableScopes.length" class="scope-picker">
           <span class="section-label">Точечный выбор прав</span>
           <UiInline :gap="1" wrap>

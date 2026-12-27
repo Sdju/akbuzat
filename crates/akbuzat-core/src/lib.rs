@@ -6,6 +6,7 @@
 pub mod crypto;
 pub mod domain;
 pub mod id;
+pub mod mux;
 pub mod peer;
 pub mod permissions;
 pub mod qr;

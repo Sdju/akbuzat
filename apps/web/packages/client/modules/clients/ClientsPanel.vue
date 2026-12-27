@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from "vue";
 import {
   AkbuzatRpcError,
   describeRpcError,
+  type HubConfigInfo,
   type PairedClientSummary,
   type PeerInvitation,
 } from "@akbuzat/core/modules/protocol/index.ts";
@@ -10,6 +11,7 @@ import { copyToClipboard, shortKey } from "../../common/format.ts";
 import {
   callOperatorRpc,
   fetchClientQr,
+  fetchHubConfig,
   listPairedClients,
   listServices,
   revokeClient,
@@ -22,12 +24,15 @@ import { UiHint } from "../ui/UiHint/index.ts";
 import { UiInline } from "../ui/UiInline/index.ts";
 import { UiMessage } from "../ui/UiMessage/index.ts";
 import { UiSpinner } from "../ui/UiSpinner/index.ts";
+import { UiStatusDot } from "../ui/UiStatusDot/index.ts";
 import { AppIcon } from "../ui/icons/index.ts";
+import { statusLabel, statusTone, summarizeAccess } from "./helpers.ts";
 import PairClientForm from "./PairClientForm.vue";
 
 const clients = ref<PairedClientSummary[]>([]);
 const knownApps = ref<string[]>([]);
 const knownServices = ref<string[]>([]);
+const hubConfig = ref<HubConfigInfo>({ url: null, hasToken: false });
 const loading = ref(true);
 const error = ref("");
 const info = ref("");
@@ -44,31 +49,20 @@ function formatErr(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-function summarizeAccess(perms: string[]): string {
-  if (!perms.length) return "Права не выданы";
-  const hasControl = perms.some((p) => p.startsWith("apps.start.") || p.startsWith("apps.stop."));
-  const hasServices = perms.some((p) => p.startsWith("services."));
-  const hasEvents = perms.some((p) => p.startsWith("events."));
-  const hasApps = perms.some((p) => p.startsWith("apps.get."));
-
-  if (hasControl && (hasServices || hasEvents)) return "Полный доступ";
-  if (hasControl) return "Запуск и остановка приложений";
-  if (hasApps && !hasServices && !hasEvents) return "Только просмотр";
-  return "Настраиваемый доступ";
-}
-
 async function refresh() {
   loading.value = true;
   error.value = "";
   try {
-    const [clientList, apps, services] = await Promise.all([
+    const [clientList, apps, services, hub] = await Promise.all([
       listPairedClients(),
       callOperatorRpc<string[]>("apps.list").catch(() => []),
       listServices().catch(() => []),
+      fetchHubConfig().catch(() => ({ url: null, hasToken: false })),
     ]);
     clients.value = clientList;
     knownApps.value = apps;
     knownServices.value = services;
+    hubConfig.value = hub;
   } catch (err) {
     error.value = formatErr(err);
   } finally {
@@ -169,6 +163,7 @@ onMounted(() => void refresh());
       v-if="showPairForm"
       :known-apps="knownApps"
       :known-services="knownServices"
+      :default-hub-url="hubConfig.url"
       @paired="handlePaired"
     />
 
@@ -223,7 +218,22 @@ onMounted(() => void refresh());
             <UiInline :gap="2" wrap>
               <AppIcon name="smartphone" />
               <UiHeading as="h2" size="md">{{ client.id }}</UiHeading>
+              <UiBadge
+                :tone="
+                  statusTone(client.status) === 'danger'
+                    ? 'danger'
+                    : statusTone(client.status) === 'success'
+                      ? 'success'
+                      : 'neutral'
+                "
+              >
+                <UiStatusDot :tone="statusTone(client.status)" />
+                <span>{{ statusLabel(client.status) }}</span>
+              </UiBadge>
             </UiInline>
+            <UiMessage v-if="client.status?.lastError" tone="danger">
+              Hub: {{ client.status.lastError }}
+            </UiMessage>
             <div class="client-summary">
               <span>{{ summarizeAccess(client.permissions) }}</span>
               <span class="sep">·</span>

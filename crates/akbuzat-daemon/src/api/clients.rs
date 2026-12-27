@@ -22,10 +22,30 @@ impl Api {
             .await
             .map_err(|_| INTERNAL_ERROR)?
             .map_err(|_| INTERNAL_ERROR)?;
+        let statuses = self.remote_status.read().unwrap().clone();
         Ok(json!(list
             .into_iter()
-            .map(|(id, grant)| grant.summary(id))
+            .map(|(id, grant)| {
+                let mut summary = grant.summary(id.clone());
+                if let Some(status) = statuses.get(&id) {
+                    if let Some(obj) = summary.as_object_mut() {
+                        obj.insert("status".into(), json!(status));
+                    }
+                }
+                summary
+            })
             .collect::<Vec<_>>()))
+    }
+
+    pub(crate) fn hub_config(&self, caller: &Caller<'_>) -> Reply {
+        if !caller.admin() {
+            return Err(PERMISSION_DENIED);
+        }
+        let cfg = self.hub_config.read().unwrap();
+        Ok(json!({
+            "url": cfg.normalized_url(),
+            "hasToken": cfg.resolved_token().is_some(),
+        }))
     }
 
     pub(crate) async fn clients_pair(&self, caller: &Caller<'_>, params: &Value) -> Reply {
@@ -121,6 +141,9 @@ mod tests {
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),
             control: None,
+            hub_config: Default::default(),
+            remote_status: Default::default(),
+            ephemeral_proxies: Default::default(),
         };
         let caller = Caller {
             principal: Principal::App("demo".into()),

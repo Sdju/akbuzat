@@ -7,15 +7,18 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 import WebSocket from "ws";
 import {
+  ReconnectingMuxClient,
   bytesToHex,
   generateKeypair,
   type BinarySocketLike,
 } from "@akbuzat/core/modules/noise/index.ts";
-import { parsePeerInvitation } from "@akbuzat/core/modules/protocol/index.ts";
+import { hubSocketUrl, parsePeerInvitation } from "@akbuzat/core/modules/protocol/index.ts";
 import {
   callRemoteRpc,
+  createEphemeralProxySession,
   subscribeRemoteEvents,
 } from "../packages/client/modules/remote-transport/index.ts";
+import { hexToBytes } from "@akbuzat/core/modules/noise/index.ts";
 
 const repoRoot = fileURLToPath(new URL("../../..", import.meta.url));
 const akbuzatBin = resolve(repoRoot, "target/debug/akbuzat");
@@ -74,12 +77,13 @@ describe.skipIf(!canRunLive)("Rust Akbuzat UI module + Hub E2EE Noise KK interop
     let daemonProc: ChildProcess | undefined;
 
     try {
-      hubProc = spawn(akbuzatBin, ["hub", "serve", hubAddr], {
+      hubProc = spawn(akbuzatBin, ["hub", "serve", hubAddr, "--token", "interop-hub-secret"], {
         cwd: repoRoot,
         stdio: "ignore",
       });
       daemonProc = spawn(resolve(repoRoot, "scripts/run"), [runtime], {
         cwd: repoRoot,
+        env: { ...process.env, AKBUZAT_HUB_TOKEN: "interop-hub-secret" },
         stdio: "ignore",
       });
 
@@ -150,6 +154,9 @@ describe.skipIf(!canRunLive)("Rust Akbuzat UI module + Hub E2EE Noise KK interop
         return (await res.json()) as { result: T };
       };
 
+      const hubCfg = await rpc<{ url: string | null; hasToken: boolean }>("hub.config");
+      expect(hubCfg.result.hasToken).toBe(true);
+
       const clientKeys = generateKeypair();
       const pubHex = bytesToHex(clientKeys.publicKey);
       const paired = await rpc<{ invitation: unknown; qrDataUrl: string }>("clients.pair", {
@@ -158,6 +165,7 @@ describe.skipIf(!canRunLive)("Rust Akbuzat UI module + Hub E2EE Noise KK interop
         publicKey: pubHex,
         permissions: [
           "apps.get.myide",
+          "apps.proxy.myide",
           "services.echo.copy",
           "events.subscribe.@operator.demo.done",
         ],
@@ -177,7 +185,7 @@ describe.skipIf(!canRunLive)("Rust Akbuzat UI module + Hub E2EE Noise KK interop
         expect(remoteHtml).toContain("Akbuzat");
       }
 
-      // 4. Verify E2EE Noise KK over Rust Hub directly from TS client
+      // 4. Verify E2EE Noise KK v2 over Rust Hub directly from TS client
       const apps = await callRemoteRpc<string[]>(
         peer,
         clientKeys.privateKey,
@@ -188,6 +196,42 @@ describe.skipIf(!canRunLive)("Rust Akbuzat UI module + Hub E2EE Noise KK interop
         },
       );
       expect(apps).toEqual(["myide"]);
+
+      const appStatus = await callRemoteRpc<{ id: string; running: boolean; proxyable?: boolean }>(
+        peer,
+        clientKeys.privateKey,
+        "apps.get",
+        { id: "myide" },
+        { createSocket: createNodeSocket },
+      );
+      expect(appStatus).toEqual({ id: "myide", running: false, proxyable: true });
+
+      // 4b. Verify isolated ephemeral proxy session + E2EE HTTP proxy over Noise KK v2!
+      const eph = await createEphemeralProxySession(peer, clientKeys.privateKey, "myide", {
+        createSocket: createNodeSocket,
+      });
+      const mux = new ReconnectingMuxClient({
+        url: hubSocketUrl({ hub: eph.hub, route: eph.route }, "join"),
+        localPrivateKey: hexToBytes(eph.privateKeyHex),
+        remotePublicKey: hexToBytes(eph.publicHex),
+        keepaliveMs: 0,
+        autoReconnect: false,
+        createSocket: createNodeSocket,
+      });
+      try {
+        const proxied = await mux.proxyHttp({
+          app: "myide",
+          method: "GET",
+          path: "/hello-e2e?from=phone",
+          headers: [["accept", "text/plain"]],
+        });
+        expect(proxied.status).toBe(200);
+        const text = await new Response(proxied.body).text();
+        expect(text).toContain("Akbuzat demo");
+        expect(text).toContain("path=/hello-e2e?from=phone");
+      } finally {
+        mux.close();
+      }
 
       const echoed = await callRemoteRpc<{ value: string }>(
         peer,

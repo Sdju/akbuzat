@@ -116,6 +116,9 @@ mod tests {
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),
             control: None,
+            hub_config: Default::default(),
+            remote_status: Default::default(),
+            ephemeral_proxies: Default::default(),
         };
         (api, session)
     }

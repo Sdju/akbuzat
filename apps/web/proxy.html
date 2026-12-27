@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#10100f" />
+    <meta name="color-scheme" content="dark" />
+    <title>Akbuzat E2E Proxy</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: grid;
+        place-items: center;
+        background: #10100f;
+        color: #ecece8;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        padding: 24px;
+      }
+      .card {
+        max-width: 440px;
+        width: 100%;
+        padding: 24px;
+        border: 1px solid #2a2a27;
+        border-radius: 12px;
+        background: #171715;
+        display: grid;
+        gap: 12px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+      }
+      p {
+        margin: 0;
+        color: #a6a69e;
+        font-size: 14px;
+        line-height: 1.5;
+      }
+      a.btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 9px 14px;
+        border-radius: 8px;
+        background: #2f7ae5;
+        color: #fff;
+        text-decoration: none;
+        font-size: 14px;
+        font-weight: 500;
+        width: fit-content;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="ak-proxy-boot" class="card">
+      <h1>Активация E2E-прокси…</h1>
+      <p>Установка изолированного Noise KK соединения для приложения.</p>
+    </main>
+    <script type="module" src="/packages/client/app/proxy-entry.ts"></script>
+  </body>
+</html>

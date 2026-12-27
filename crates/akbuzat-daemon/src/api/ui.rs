@@ -219,6 +219,9 @@ fn serve_path(rel: &str) -> Response {
     } else {
         clean
     };
+    if requested == "sw.js" || requested == "proxy.html" {
+        return StatusCode::NOT_FOUND.into_response();
+    }
     let candidate = root.join(requested).canonicalize().ok();
     let target = match candidate {
         Some(ref p) if p.starts_with(&root) && p.is_file() => p.clone(),

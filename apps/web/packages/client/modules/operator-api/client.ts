@@ -7,6 +7,7 @@ import {
   type AutostartRunResult,
   type AutostartStatus,
   type ConfigReloadResult,
+  type HubConfigInfo,
   type JsonRpcResponse,
   type LeaseInfo,
   type OperatorSession,
@@ -202,6 +203,10 @@ export async function revokeClient(id: string): Promise<void> {
 
 export async function fetchClientQr(id: string): Promise<{ dataUrl: string }> {
   return await callOperatorRpc<{ dataUrl: string }>("clients.qr", { id });
+}
+
+export async function fetchHubConfig(): Promise<HubConfigInfo> {
+  return await callOperatorRpc<HubConfigInfo>("hub.config", {});
 }
 
 export interface OperatorEventSubscription {

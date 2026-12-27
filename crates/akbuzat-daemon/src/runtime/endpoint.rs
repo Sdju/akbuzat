@@ -74,6 +74,14 @@ impl Endpoint {
         }
     }
 
+    #[cfg(unix)]
+    pub fn unix_path(&self) -> Option<&std::path::Path> {
+        match self {
+            Self::Unix(path) => Some(path.as_path()),
+            _ => None,
+        }
+    }
+
     pub fn upstream(&self) -> Result<Option<String>> {
         match self {
             Self::Tcp { port, .. } => Ok(Some(format!("127.0.0.1:{port}"))),

@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@akbuzat/core": "workspace:*",
+    "jsqr": "catalog:",
     "vue": "catalog:",
     "vue-router": "catalog:",
     "zod": "catalog:"

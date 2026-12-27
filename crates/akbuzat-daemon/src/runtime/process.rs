@@ -268,6 +268,15 @@ impl Instance {
         self.endpoint.upstream()
     }
 
+    pub fn tcp_port(&self) -> Option<u16> {
+        self.endpoint.tcp_port()
+    }
+
+    #[cfg(unix)]
+    pub fn unix_socket_path(&self) -> Option<std::path::PathBuf> {
+        self.endpoint.unix_path().map(std::path::Path::to_path_buf)
+    }
+
     pub fn observe(&mut self, present: bool) {
         if self.present && !present && self.app.lifetime == Lifetime::Tabs && self.child.is_some() {
             self.detached = true;

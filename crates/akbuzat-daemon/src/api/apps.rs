@@ -2,7 +2,7 @@
 
 use crate::{
     api::{Api, Caller},
-    config::{AppConfig, Config},
+    config::{AppConfig, Config, Transport},
     runtime::{
         endpoint::Endpoint,
         process::{ensure_with_deps, Instance},
@@ -10,7 +10,7 @@ use crate::{
 };
 use akbuzat_core::{
     crypto::ct_eq,
-    permissions::{app_get_scope, app_method_scope, APPS_LIST, LIFECYCLE_HOLD},
+    permissions::{app_get_scope, app_method_scope, app_proxy_scope, APPS_LIST, LIFECYCLE_HOLD},
     rpc::{
         required_string, Reply, CONFIG_INVALID, INTERNAL_ERROR, INVALID_PARAMS, PERMISSION_DENIED,
         RELOAD_FAILED, START_FAILED, UNKNOWN_APP,
@@ -28,7 +28,11 @@ impl Api {
         let map = self.reg.read().unwrap();
         let mut ids = map
             .keys()
-            .filter(|id| !caller.remote() || caller.allows(&app_get_scope(id)))
+            .filter(|id| {
+                !caller.remote()
+                    || caller.allows(&app_get_scope(id))
+                    || caller.allows(&app_proxy_scope(id))
+            })
             .cloned()
             .collect::<Vec<_>>();
         ids.sort();
@@ -43,7 +47,9 @@ impl Api {
     ) -> Reply {
         let id = required_string(params, "id")?;
         if caller.remote() {
-            if !caller.allows(&app_method_scope(method, id)) {
+            let allowed = caller.allows(&app_method_scope(method, id))
+                || (method == "apps.get" && caller.allows(&app_proxy_scope(id)));
+            if !allowed {
                 return Err(PERMISSION_DENIED);
             }
         } else if !(caller.admin() || (method == "apps.get" && caller.app() == Some(id))) {
@@ -79,7 +85,13 @@ impl Api {
             app.stop().await;
         }
         if caller.remote() {
-            return Ok(json!({"id": id, "running": app.running()}));
+            let proxyable = caller.allows(&app_proxy_scope(id))
+                && app.app.resolved_transport() != Transport::None;
+            return if proxyable {
+                Ok(json!({"id": id, "running": app.running(), "proxyable": true}))
+            } else {
+                Ok(json!({"id": id, "running": app.running()}))
+            };
         }
         let is_running = app.running();
         let sup = app.supervision();
@@ -332,6 +344,7 @@ impl Api {
         }
 
         self.autostart.update_config(next_config.autostart.clone());
+        *self.hub_config.write().unwrap() = next_config.hub.clone();
         *self.services.write().unwrap() = next_config.services.clone();
         *control.domains.write().unwrap() = next_domains.clone();
         *self.allowed_ui_hosts.write().unwrap() = next_domains.allowed_ui_hosts();

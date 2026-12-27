@@ -39,6 +39,8 @@ pub const METHODS: &[(&str, &str)] = &[
     ("clients.pair", "id hub publicKey permissions?"),
     ("clients.revoke", "id"),
     ("clients.qr", "id"),
+    ("hub.config", ""),
+    ("proxy.session.create", "app publicKey"),
     ("apps.list", ""),
     ("apps.get", "id"),
     ("apps.start", "id"),

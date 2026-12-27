@@ -2,11 +2,14 @@
 import { ref, watch } from "vue";
 import {
   AkbuzatRpcError,
+  PROXY_BOOT_PATH,
+  buildAppSubdomainOrigin,
   describeRpcError,
+  encodeProxyBootstrapHash,
   type AppStatus,
   type PeerInvitation,
 } from "@akbuzat/core/modules/protocol/index.ts";
-import { callRemoteRpc } from "../remote-transport/index.ts";
+import { callRemoteRpc, createEphemeralProxySession } from "../remote-transport/index.ts";
 import { UiBadge } from "../ui/UiBadge/index.ts";
 import { UiButton } from "../ui/UiButton/index.ts";
 import { UiCard } from "../ui/UiCard/index.ts";
@@ -19,6 +22,7 @@ import { UiStatusDot } from "../ui/UiStatusDot/index.ts";
 import { AppIcon } from "../ui/icons/index.ts";
 
 const props = defineProps<{
+  profileId: string;
   peer: PeerInvitation;
   privateKey: Uint8Array;
 }>();
@@ -38,14 +42,9 @@ async function refresh() {
   error.value = "";
   try {
     const ids = await callRemoteRpc<string[]>(props.peer, props.privateKey, "apps.list");
-    const list: AppStatus[] = [];
-    for (const id of ids) {
-      const status = await callRemoteRpc<AppStatus>(props.peer, props.privateKey, "apps.get", {
-        id,
-      });
-      list.push(status);
-    }
-    apps.value = list;
+    apps.value = await Promise.all(
+      ids.map((id) => callRemoteRpc<AppStatus>(props.peer, props.privateKey, "apps.get", { id })),
+    );
   } catch (err) {
     error.value = formatErr(err);
   } finally {
@@ -60,6 +59,41 @@ async function runAction(id: string, action: "apps.start" | "apps.stop") {
     const updated = await callRemoteRpc<AppStatus>(props.peer, props.privateKey, action, { id });
     apps.value = apps.value.map((item) => (item.id === id ? updated : item));
   } catch (err) {
+    error.value = formatErr(err);
+  } finally {
+    busyId.value = null;
+  }
+}
+
+async function openProxiedApp(id: string) {
+  busyId.value = `open:${id}`;
+  error.value = "";
+  let popup: Window | null = null;
+  try {
+    const subOrigin = buildAppSubdomainOrigin(window.location.origin, id, props.profileId);
+    // Open tab synchronously within user gesture to avoid mobile popup blockers.
+    popup = window.open("about:blank", "_blank");
+    if (popup) popup.opener = null;
+
+    const creds = await createEphemeralProxySession(props.peer, props.privateKey, id);
+    const bootHash = encodeProxyBootstrapHash({
+      v: 1,
+      app: creds.app,
+      hub: creds.hub,
+      route: creds.route,
+      publicHex: creds.publicHex,
+      privateKeyHex: creds.privateKeyHex,
+      hubOrigin: window.location.origin,
+      expiresAtMs: creds.expiresAtMs,
+    });
+    const url = `${subOrigin}${PROXY_BOOT_PATH}${bootHash}`;
+    if (popup && !popup.closed) {
+      popup.location.replace(url);
+    } else {
+      window.open(url, "_blank", "noopener");
+    }
+  } catch (err) {
+    popup?.close();
     error.value = formatErr(err);
   } finally {
     busyId.value = null;
@@ -86,7 +120,7 @@ watch(
     <UiMessage v-if="error" tone="danger">{{ error }}</UiMessage>
     <UiSpinner v-if="loading && !apps.length" label="Запрос через Noise KK…" />
     <UiHint v-else-if="!apps.length">
-      Нет приложений с правом apps.get.* (если выдано только apps.start.*, используйте вызов ниже).
+      Нет приложений с правом apps.get.* или apps.proxy.*.
     </UiHint>
 
     <div v-else class="apps-list">
@@ -100,9 +134,20 @@ watch(
         </UiInline>
         <UiInline :gap="2">
           <UiButton
+            v-if="app.proxyable"
             size="sm"
             appearance="solid"
             tone="accent"
+            :busy="busyId === `open:${app.id}`"
+            @click="openProxiedApp(app.id)"
+          >
+            <AppIcon name="external-link" />
+            <span>Открыть</span>
+          </UiButton>
+          <UiButton
+            size="sm"
+            :appearance="app.proxyable ? 'outline' : 'solid'"
+            :tone="app.proxyable ? 'neutral' : 'accent'"
             :busy="busyId === `apps.start:${app.id}`"
             @click="runAction(app.id, 'apps.start')"
           >

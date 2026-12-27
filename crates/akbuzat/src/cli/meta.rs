@@ -17,6 +17,23 @@ pub enum HubCommand {
         /// Optional directory with built web assets (serves `remote.html` at `/`).
         #[arg(long, env = "AKBUZAT_HUB_UI_DIR", value_name = "DIR")]
         ui_dir: Option<PathBuf>,
+
+        /// Optional registration token required for `/v1/listen/*` daemon connections.
+        #[arg(long, env = "AKBUZAT_HUB_TOKEN", value_name = "TOKEN")]
+        token: Option<String>,
+
+        /// Optional base domain for isolated app subdomains (`*.<DOMAIN>`).
+        #[arg(long, env = "AKBUZAT_HUB_DOMAIN", value_name = "DOMAIN")]
+        domain: Option<String>,
+
+        /// Maximum concurrent relay slots (waiting + paired sessions).
+        #[arg(
+            long,
+            env = "AKBUZAT_HUB_MAX_CONNECTIONS",
+            default_value_t = akbuzat_hub::DEFAULT_MAX_CONNECTIONS,
+            value_name = "COUNT"
+        )]
+        max_connections: usize,
     },
 }
 
@@ -59,7 +76,24 @@ pub struct CallArgs {
 
 pub(crate) async fn run_hub(command: HubCommand) -> Result<()> {
     match command {
-        HubCommand::Serve { address, ui_dir } => akbuzat_hub::serve_with_ui(&address, ui_dir).await,
+        HubCommand::Serve {
+            address,
+            ui_dir,
+            token,
+            domain,
+            max_connections,
+        } => {
+            akbuzat_hub::serve_with_config(
+                &address,
+                akbuzat_hub::HubConfig {
+                    ui_dir,
+                    token,
+                    domain,
+                    max_connections,
+                },
+            )
+            .await
+        }
     }
 }
 

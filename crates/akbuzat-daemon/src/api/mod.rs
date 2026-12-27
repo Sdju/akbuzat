@@ -6,13 +6,14 @@ mod clients;
 mod dispatch;
 mod events;
 mod remote;
+mod remote_proxy;
 mod services;
 mod transport;
 mod tray;
 mod ui;
 
 use crate::{
-    config::{Config, ResolvedDomains, ServiceConfig},
+    config::{Config, HubClientConfig, ResolvedDomains, ServiceConfig},
     runtime::{autostart::AutostartManager, caddy::Caddyfile, process::Registry},
     state::session::SharedSession,
     tray::TrayManager,
@@ -146,6 +147,9 @@ pub(crate) struct Api {
     pub(crate) autostart: Arc<AutostartManager>,
     pub(crate) allowed_ui_hosts: RwLock<HashSet<String>>,
     pub(crate) control: Option<Arc<RuntimeControl>>,
+    pub(crate) hub_config: RwLock<HubClientConfig>,
+    pub(crate) remote_status: RwLock<HashMap<String, remote::RemoteClientStatus>>,
+    pub(crate) ephemeral_proxies: RwLock<HashMap<String, Vec<remote::EphemeralProxyHandle>>>,
 }
 
 impl Api {
@@ -207,6 +211,10 @@ pub fn router(
         serde_json::to_vec(&json!({"url": url, "token": admin}))?,
     )?;
     let events = broadcast::channel(256).0;
+    let hub_config = control
+        .as_ref()
+        .map(|c| c.config.read().unwrap().hub.clone())
+        .unwrap_or_default();
     let api = Arc::new(Api {
         grants: GrantStore::new(dir.join("clients")),
         reg,
@@ -223,6 +231,9 @@ pub fn router(
         autostart,
         allowed_ui_hosts: RwLock::new(allowed_ui_hosts),
         control,
+        hub_config: RwLock::new(hub_config),
+        remote_status: RwLock::new(HashMap::new()),
+        ephemeral_proxies: RwLock::new(HashMap::new()),
     });
     tokio::spawn(remote::watch(api.grants.clone(), api.clone()));
     Ok(RouterBundle {

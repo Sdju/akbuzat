@@ -213,16 +213,24 @@ export class NoiseWebSocketChannel {
     }
   }
 
-  sendJson(value: unknown): void {
+  sendRaw(bytes: Uint8Array): void {
     if (this.closedError) throw this.closedError;
-    const raw = encoder.encode(JSON.stringify(value));
-    const encrypted = this.transport.encrypt(raw);
+    const encrypted = this.transport.encrypt(bytes);
     this.ws.send(encrypted);
   }
 
-  async recvJson<T = unknown>(timeoutMs = 60_000): Promise<T> {
+  async recvRaw(timeoutMs = 60_000): Promise<Uint8Array> {
     const encrypted = await this.nextRawPacket(timeoutMs);
-    const decrypted = this.transport.decrypt(encrypted);
+    return this.transport.decrypt(encrypted);
+  }
+
+  sendJson(value: unknown): void {
+    const raw = encoder.encode(JSON.stringify(value));
+    this.sendRaw(raw);
+  }
+
+  async recvJson<T = unknown>(timeoutMs = 60_000): Promise<T> {
+    const decrypted = await this.recvRaw(timeoutMs);
     return JSON.parse(decoder.decode(decrypted)) as T;
   }
 

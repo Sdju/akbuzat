@@ -91,6 +91,10 @@ import { createHash } from 'node:crypto';
 const port = Number(process.argv[2]);
 const server = createServer((req, res) => {
   if (req.url === '/healthz') { res.writeHead(200).end('ok'); return; }
+  if (req.url === '/after-login?ok=1') {
+    res.writeHead(req.headers.cookie === 'sid=abc123' ? 200 : 401).end();
+    return;
+  }
   if (req.url === '/redirect-cookie') {
     res.writeHead(302, {
       'location': `http://127.0.0.1:${port}/after-login?ok=1`,
@@ -320,6 +324,7 @@ server.listen(port, '127.0.0.1');
                     method: "GET".into(),
                     path: "/hello?via=e2e".into(),
                     headers: vec![],
+                    use_cookies: false,
                     has_body: false,
                 },
             )
@@ -353,6 +358,7 @@ server.listen(port, '127.0.0.1');
                     method: "GET".into(),
                     path: "/nested/client/route".into(),
                     headers: vec![],
+                    use_cookies: false,
                     has_body: false,
                 },
             )
@@ -385,6 +391,7 @@ server.listen(port, '127.0.0.1');
                     method: "GET".into(),
                     path: "/".into(),
                     headers: vec![],
+                    use_cookies: false,
                     has_body: false,
                 },
             )
@@ -487,6 +494,7 @@ server.listen(port, '127.0.0.1');
                     method: "GET".into(),
                     path: "/redirect-cookie".into(),
                     headers: vec![],
+                    use_cookies: false,
                     has_body: false,
                 },
             )
@@ -517,6 +525,35 @@ server.listen(port, '127.0.0.1');
         }
     }
 
+    // Browser proxy mode keeps HttpOnly cookies in the daemon across reconnects.
+    for (id, path, use_cookies, status) in [
+        (10, "/redirect-cookie", true, 302),
+        (11, "/after-login?ok=1", false, 401),
+        (12, "/after-login?ok=1", true, 200),
+    ] {
+        if id == 12 {
+            drop(eph_client);
+            eph_client = join_with_retry(&eph_peer, &eph_priv).await;
+        }
+        let head = HttpRequestHead {
+            app: "webapp".into(),
+            method: "GET".into(),
+            path: path.into(),
+            headers: vec![],
+            use_cookies,
+            has_body: false,
+        };
+        eph_client
+            .send_frame(&MuxFrame::json(FrameKind::HttpReqHead, id, &head).unwrap())
+            .await
+            .unwrap();
+        let reply: HttpResponseHead =
+            serde_json::from_slice(&recv_frame_timeout(&mut eph_client).await.payload).unwrap();
+        assert_eq!(reply.status, status);
+        assert!(!reply.headers.iter().any(|(k, _)| k == "set-cookie"));
+        while recv_frame_timeout(&mut eph_client).await.kind != FrameKind::HttpResEnd {}
+    }
+
     // 11b. Ephemeral session CANNOT proxy `staticsite` even though parent client can!
     eph_client
         .send_frame(
@@ -528,6 +565,7 @@ server.listen(port, '127.0.0.1');
                     method: "GET".into(),
                     path: "/".into(),
                     headers: vec![],
+                    use_cookies: false,
                     has_body: false,
                 },
             )
@@ -572,6 +610,7 @@ server.listen(port, '127.0.0.1');
                     method: "GET".into(),
                     path: "/bad\r\nX-Evil: 1".into(),
                     headers: vec![],
+                    use_cookies: false,
                     has_body: false,
                 },
             )

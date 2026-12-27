@@ -67,6 +67,10 @@ export class MuxNoiseSession implements FrameSink {
     return this.closed;
   }
 
+  get bufferedAmount(): number {
+    return this.channel.bufferedAmount;
+  }
+
   allocId(): number {
     const id = this.nextStreamId;
     this.nextStreamId = this.nextStreamId >= 0x7fff_ffff ? 1 : this.nextStreamId + 1;

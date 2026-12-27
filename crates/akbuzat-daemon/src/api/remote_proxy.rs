@@ -402,7 +402,43 @@ pub(crate) enum HttpBodyChunk {
     Abort,
 }
 
+// Each jar belongs to one ephemeral app grant, including all its reconnects.
+struct SessionCookies {
+    jar: Arc<reqwest::cookie::Jar>,
+    url: reqwest::Url,
+}
+
+impl SessionCookies {
+    fn new(jar: Option<Arc<reqwest::cookie::Jar>>, path: &str) -> Option<Self> {
+        Some(Self {
+            jar: jar?,
+            url: reqwest::Url::parse(&format!("https://app.invalid{path}")).ok()?,
+        })
+    }
+
+    fn attach(&self, headers: &mut Vec<(String, String)>) {
+        use reqwest::cookie::CookieStore;
+        headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie"));
+        if let Some(value) = self.jar.cookies(&self.url) {
+            if let Ok(value) = value.to_str() {
+                headers.push(("cookie".into(), value.to_owned()));
+            }
+        }
+    }
+
+    fn store(&self, headers: &mut Vec<(String, String)>) {
+        headers.retain(|(key, value)| {
+            if key != "set-cookie" {
+                return true;
+            }
+            self.jar.add_cookie_str(value, &self.url);
+            false
+        });
+    }
+}
+
 pub(crate) async fn handle_http_stream(
+    jar: Option<Arc<reqwest::cookie::Jar>>,
     api: Arc<Api>,
     grant: Grant,
     client_id: String,
@@ -440,13 +476,16 @@ pub(crate) async fn handle_http_stream(
             return;
         }
     };
-    let clean_headers = match validate_request_headers(&head.headers) {
+    let mut clean_headers = match validate_request_headers(&head.headers) {
         Ok(h) => h,
         Err(msg) => {
             send_error_response(&tx, stream_id, 400, msg).await;
             return;
         }
     };
+
+    clean_headers.push(("accept-encoding".into(), "identity".into()));
+    let cookies = SessionCookies::new(jar.filter(|_| head.use_cookies), &clean_path);
 
     // Collect request body (up to MAX_REQUEST_BODY_BYTES) if present.
     let mut req_body = Vec::new();
@@ -477,6 +516,9 @@ pub(crate) async fn handle_http_stream(
         }
     };
 
+    if let Some(store) = &cookies {
+        store.attach(&mut clean_headers);
+    }
     match target {
         ResolvedTarget::Static { root, spa, index } => {
             serve_static_file(&tx, stream_id, &method, &clean_path, &root, spa, &index).await;
@@ -493,6 +535,7 @@ pub(crate) async fn handle_http_stream(
                 method,
                 &clean_path,
                 &clean_headers,
+                cookies,
                 req_body,
                 port,
                 &host_header,
@@ -512,6 +555,7 @@ pub(crate) async fn handle_http_stream(
                 &method,
                 &clean_path,
                 &clean_headers,
+                cookies,
                 req_body,
                 &socket,
                 &host_header,
@@ -621,6 +665,7 @@ async fn proxy_tcp_http(
     method: reqwest::Method,
     clean_path: &str,
     clean_headers: &[(String, String)],
+    cookies: Option<SessionCookies>,
     req_body: Vec<u8>,
     port: u16,
     host_header: &str,
@@ -660,6 +705,9 @@ async fn proxy_tcp_http(
                 headers.push(pair);
             }
         }
+    }
+    if let Some(store) = cookies {
+        store.store(&mut headers);
     }
     let res_head = HttpResponseHead { status, headers };
     let Ok(head_frame) = MuxFrame::json(FrameKind::HttpResHead, stream_id, &res_head) else {
@@ -859,6 +907,7 @@ async fn proxy_unix_http(
     method: &reqwest::Method,
     clean_path: &str,
     clean_headers: &[(String, String)],
+    cookies: Option<SessionCookies>,
     req_body: Vec<u8>,
     socket: &Path,
     host_header: &str,
@@ -955,6 +1004,9 @@ async fn proxy_unix_http(
         }
     }
 
+    if let Some(store) = cookies {
+        store.store(&mut headers);
+    }
     let res_head = HttpResponseHead { status, headers };
     let Ok(head_frame) = MuxFrame::json(FrameKind::HttpResHead, stream_id, &res_head) else {
         return;
@@ -1085,11 +1137,12 @@ async fn send_ws_fragmented(
 }
 
 pub(crate) async fn handle_ws_stream(
+    jar: Option<Arc<reqwest::cookie::Jar>>,
     api: Arc<Api>,
     grant: Grant,
     client_id: String,
     stream_id: u32,
-    open: WsOpenRequest,
+    mut open: WsOpenRequest,
     mut client_rx: mpsc::Receiver<WsClientFrame>,
     tx: mpsc::Sender<Vec<u8>>,
 ) {
@@ -1136,6 +1189,9 @@ pub(crate) async fn handle_ws_stream(
         }
     };
 
+    if let Some(store) = SessionCookies::new(jar, &clean_path) {
+        store.attach(&mut open.headers);
+    }
     let ws_url = format!("ws://127.0.0.1:{port}{clean_path}");
     let (mut upstream, negotiated) =
         match connect_local_ws(&ws_url, &open.headers, &open.protocols, Some(&host_header)).await {
@@ -1241,6 +1297,26 @@ pub(crate) async fn handle_ws_stream(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cookies_respect_session_path_and_logout() {
+        let jar = Arc::new(reqwest::cookie::Jar::default());
+        let login = SessionCookies::new(Some(jar.clone()), "/login").unwrap();
+        let app = SessionCookies::new(Some(jar.clone()), "/app/ws").unwrap();
+        let other = SessionCookies::new(Some(Arc::default()), "/app/ws").unwrap();
+        let mut headers = vec![("set-cookie".into(), "sid=1; Path=/app; Secure; HttpOnly".into())];
+        login.store(&mut headers);
+        assert!(headers.is_empty());
+        app.attach(&mut headers);
+        assert_eq!(headers[0].1, "sid=1");
+        other.attach(&mut headers);
+        assert!(headers.is_empty());
+        login.attach(&mut headers);
+        assert!(headers.is_empty());
+        login.store(&mut vec![("set-cookie".into(), "sid=; Path=/app; Max-Age=0".into())]);
+        app.attach(&mut headers);
+        assert!(headers.is_empty());
+    }
 
     #[test]
     fn validates_method_path_and_headers_against_crlf_injection() {

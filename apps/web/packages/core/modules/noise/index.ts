@@ -34,3 +34,4 @@ export {
   type TunnelState,
   type TunnelStatusSnapshot,
 } from "./pool.ts";
+export { ProxyBodyTooLargeError } from "./mux-streams.ts";

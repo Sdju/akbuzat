@@ -157,3 +157,47 @@ export function injectWsShimHtml(html: string): string {
   }
   return `${tag}${html}`;
 }
+
+// Inspect only the beginning of the document. Map each byte to one code unit
+// so the insertion offset is valid even across split, non-ASCII characters.
+export function proxyHtmlStream(body: ReadableStream<Uint8Array>, headers: Headers) {
+  const encoding = headers.get("content-encoding")?.toLowerCase();
+  if (encoding && encoding !== "identity") {
+    const decoder = new DecompressionStream(encoding as CompressionFormat);
+    body = body.pipeThrough(decoder as ReadableWritablePair<Uint8Array, Uint8Array>);
+  }
+  headers.delete("content-encoding");
+  headers.delete("content-length");
+  const prefix = new Uint8Array(16384);
+  let size = 0;
+  let injected = false;
+  function emit(controller: TransformStreamDefaultController<Uint8Array>) {
+    const text = String.fromCharCode(...prefix.subarray(0, size));
+    const html = injectWsShimHtml(text);
+    controller.enqueue(Uint8Array.from(html, (c) => c.charCodeAt(0)));
+    injected = true;
+  }
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        if (injected) {
+          controller.enqueue(chunk);
+          return;
+        }
+        const count = Math.min(chunk.length, prefix.length - size);
+        prefix.set(chunk.subarray(0, count), size);
+        size += count;
+        if (
+          size === prefix.length ||
+          /<(head|body|script)(?:\s[^>]*)?>/i.test(String.fromCharCode(...prefix.subarray(0, size)))
+        ) {
+          emit(controller);
+          if (count < chunk.length) controller.enqueue(chunk.subarray(count));
+        }
+      },
+      flush(controller) {
+        if (!injected && size) emit(controller);
+      },
+    }),
+  );
+}

@@ -16,7 +16,10 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const EMPTY = new Uint8Array(0);
 
+export class ProxyBodyTooLargeError extends Error {}
+
 export interface FrameSink {
+  readonly bufferedAmount?: number;
   readonly isClosed: boolean;
   allocId(): number;
   sendFrame(kind: FrameKindValue, streamId: number, payload: Uint8Array, flags?: number): void;
@@ -25,6 +28,7 @@ export interface FrameSink {
 }
 
 interface HttpPendingStream {
+  cleanup(): void;
   resolveHead: (res: MuxHttpResponse) => void;
   rejectHead: (err: Error) => void;
   headResolved: boolean;
@@ -48,6 +52,21 @@ export class MuxStreamManager {
     this.sink = sink;
   }
 
+  private removeHttp(id: number) {
+    const stream = this.httpStreams.get(id);
+    this.httpStreams.delete(id);
+    stream?.cleanup();
+    return stream;
+  }
+
+  private abortHttp(id: number, error: Error) {
+    const stream = this.removeHttp(id);
+    if (!stream) return;
+    this.sink.trySendFrame(FrameKind.HttpAbort, id, EMPTY);
+    if (stream.headResolved) stream.controller?.error(error);
+    else stream.rejectHead(error);
+  }
+
   onHttpFrame(frame: MuxFrame): void {
     const stream = this.httpStreams.get(frame.streamId);
     if (!stream) return;
@@ -64,7 +83,7 @@ export class MuxStreamManager {
             stream.controller = controller;
           },
           cancel: () => {
-            this.httpStreams.delete(sid);
+            this.removeHttp(sid);
             this.sink.trySendFrame(FrameKind.HttpAbort, sid, EMPTY);
           },
         });
@@ -73,18 +92,10 @@ export class MuxStreamManager {
           status: meta.status,
           headers: meta.headers ?? [],
           body,
-          abort: () => {
-            this.httpStreams.delete(sid);
-            try {
-              stream.controller?.error(new Error("Запрос отменён"));
-            } catch {
-              /* ignore */
-            }
-            this.sink.trySendFrame(FrameKind.HttpAbort, sid, EMPTY);
-          },
+          abort: () => this.abortHttp(sid, new Error("Запрос отменён")),
         });
       } catch (err) {
-        this.httpStreams.delete(frame.streamId);
+        this.removeHttp(frame.streamId);
         stream.rejectHead(err instanceof Error ? err : new Error(String(err)));
       }
       return;
@@ -95,7 +106,7 @@ export class MuxStreamManager {
       }
       return;
     }
-    this.httpStreams.delete(frame.streamId);
+    this.removeHttp(frame.streamId);
     if (frame.kind === FrameKind.HttpResEnd) {
       try {
         stream.controller?.close();
@@ -168,69 +179,77 @@ export class MuxStreamManager {
 
   async proxyHttp(req: MuxHttpRequest): Promise<MuxHttpResponse> {
     if (this.sink.isClosed) throw new Error("Соединение с Hub закрыто");
+    req.signal?.throwIfAborted();
     const streamId = this.sink.allocId();
-    const hasBody = Boolean(req.body);
-    const headPromise = new Promise<MuxHttpResponse>((resolveHead, rejectHead) => {
+    const reader = req.body instanceof ReadableStream ? req.body.getReader() : null;
+    const abort = () => this.abortHttp(streamId, req.signal!.reason);
+    return new Promise<MuxHttpResponse>((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.httpStreams.delete(streamId);
-        rejectHead(new Error("Таймаут ответа проксируемого приложения"));
+        this.abortHttp(streamId, new Error("Таймаут ответа проксируемого приложения"));
       }, 65_000);
       this.httpStreams.set(streamId, {
-        resolveHead: (res) => {
+        cleanup() {
           clearTimeout(timer);
-          resolveHead(res);
+          req.signal?.removeEventListener("abort", abort);
+          if (reader) void reader.cancel().catch(() => {});
         },
-        rejectHead: (err) => {
+        resolveHead(res) {
           clearTimeout(timer);
-          rejectHead(err);
+          resolve(res);
         },
+        rejectHead: reject,
         headResolved: false,
         controller: null,
       });
+      req.signal?.addEventListener("abort", abort, { once: true });
+      try {
+        this.sink.sendJsonFrame(FrameKind.HttpReqHead, streamId, {
+          app: req.app,
+          method: req.method,
+          path: req.path,
+          headers: req.headers,
+          hasBody: Boolean(req.body),
+          useCookies: req.useCookies,
+        });
+        if (req.body) void this.streamRequestBody(streamId, reader ?? (req.body as Uint8Array));
+      } catch (error) {
+        this.removeHttp(streamId);
+        reject(error);
+      }
     });
-    req.signal?.addEventListener(
-      "abort",
-      () => this.sink.trySendFrame(FrameKind.HttpAbort, streamId, EMPTY),
-      { once: true },
-    );
-    this.sink.sendJsonFrame(FrameKind.HttpReqHead, streamId, {
-      app: req.app,
-      method: req.method,
-      path: req.path,
-      headers: req.headers,
-      hasBody,
-    });
-    if (hasBody && req.body) void this.streamRequestBody(streamId, req.body);
-    return await headPromise;
   }
 
   private async streamRequestBody(
     streamId: number,
-    body: ReadableStream<Uint8Array> | Uint8Array,
+    body: ReadableStreamDefaultReader<Uint8Array> | Uint8Array,
   ): Promise<void> {
+    let total = 0;
     try {
-      const sendBytes = (bytes: Uint8Array) => {
+      while (this.httpStreams.has(streamId)) {
+        const bytes = body instanceof Uint8Array ? body : (await body.read()).value;
+        if (!this.httpStreams.has(streamId)) return;
+        if (!bytes) break;
+        total += bytes.length;
+        if (total > 32 * 1024 * 1024) {
+          throw new ProxyBodyTooLargeError("Размер запроса превышает 32 МиБ");
+        }
         for (let off = 0; off < bytes.length; off += DEFAULT_CHUNK_SIZE) {
+          while ((this.sink.bufferedAmount ?? 0) > 512 * 1024) {
+            await new Promise((resolve) => setTimeout(resolve, 10));
+            if (!this.httpStreams.has(streamId)) return;
+          }
           this.sink.sendFrame(
             FrameKind.HttpReqBody,
             streamId,
-            bytes.subarray(off, Math.min(off + DEFAULT_CHUNK_SIZE, bytes.length)),
+            bytes.subarray(off, off + DEFAULT_CHUNK_SIZE),
           );
         }
-      };
-      if (body instanceof Uint8Array) {
-        sendBytes(body);
-      } else {
-        const reader = body.getReader();
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value?.length) sendBytes(value);
-        }
+        if (body instanceof Uint8Array) break;
       }
-      this.sink.trySendFrame(FrameKind.HttpReqEnd, streamId, EMPTY);
-    } catch {
-      this.sink.trySendFrame(FrameKind.HttpAbort, streamId, EMPTY);
+      if (this.httpStreams.has(streamId))
+        this.sink.sendFrame(FrameKind.HttpReqEnd, streamId, EMPTY);
+    } catch (err) {
+      this.abortHttp(streamId, err instanceof Error ? err : new Error(String(err)));
     }
   }
 
@@ -275,7 +294,12 @@ export class MuxStreamManager {
       }
       for (let off = 0; off < bytes.length; off += DEFAULT_CHUNK_SIZE) {
         const end = Math.min(off + DEFAULT_CHUNK_SIZE, bytes.length);
-        this.sink.sendFrame(kind, streamId, bytes.subarray(off, end), end === bytes.length ? FLAG_FIN : 0);
+        this.sink.sendFrame(
+          kind,
+          streamId,
+          bytes.subarray(off, end),
+          end === bytes.length ? FLAG_FIN : 0,
+        );
       }
     };
     return {
@@ -298,6 +322,7 @@ export class MuxStreamManager {
   failAll(reason: string): void {
     const err = new Error(reason);
     for (const http of this.httpStreams.values()) {
+      http.cleanup();
       if (!http.headResolved) http.rejectHead(err);
       else {
         try {

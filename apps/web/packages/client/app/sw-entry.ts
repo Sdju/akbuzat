@@ -1,13 +1,14 @@
 /// <reference lib="ES2023" />
 import {
   ReconnectingMuxClient,
+  ProxyBodyTooLargeError,
   hexToBytes,
   type TunnelStatusSnapshot,
 } from "@akbuzat/core/modules/noise/index.ts";
 import {
   deriveHubOriginFromSubdomain,
   hubSocketUrl,
-  injectWsShimHtml,
+  proxyHtmlStream,
   isSubdomainInternalPath,
   loadProxySession,
   type StoredProxySession,
@@ -40,7 +41,6 @@ interface SwScopeLike {
 }
 
 const sw = globalThis as unknown as SwScopeLike;
-const MAX_HTML_INJECT_BYTES = 4 * 1024 * 1024;
 
 let activeSession: StoredProxySession | null = null;
 let activeFingerprint = "";
@@ -78,6 +78,7 @@ async function ensureSession(
     retryDelayMs: 120,
     keepaliveMs: 20_000,
     autoReconnect: true,
+    expiresAtMs: activeSession.expiresAtMs,
   });
   activeFingerprint = fp;
   return { session: activeSession, mux: activeMux };
@@ -113,84 +114,29 @@ function collectRequestHeaders(request: Request): Array<[string, string]> {
   return headers;
 }
 
-/**
- * Reads up to `maxBytes` from `stream` without cancelling it on overflow:
- * - if the entire stream fits within `maxBytes`, returns `{ complete: Uint8Array }`
- * - if it exceeds `maxBytes`, returns `{ replay: ReadableStream<Uint8Array> }`
- *   that replays buffered chunks followed by the remaining chunks seamlessly.
- */
-async function readHtmlOrPassthrough(
-  stream: ReadableStream<Uint8Array>,
-  maxBytes: number,
-): Promise<{ complete: Uint8Array } | { replay: ReadableStream<Uint8Array> }> {
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (!value?.length) continue;
-    chunks.push(value);
-    total += value.length;
-    if (total > maxBytes) {
-      let idx = 0;
-      const replay = new ReadableStream<Uint8Array>({
-        async pull(controller) {
-          if (idx < chunks.length) {
-            controller.enqueue(chunks[idx++]!);
-            return;
-          }
-          const next = await reader.read();
-          if (next.done) {
-            controller.close();
-            return;
-          }
-          if (next.value?.length) controller.enqueue(next.value);
-        },
-        async cancel(reason) {
-          await reader.cancel(reason);
-        },
-      });
-      return { replay };
-    }
-  }
-  const merged = new Uint8Array(total);
-  let off = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, off);
-    off += chunk.length;
-  }
-  return { complete: merged };
-}
-
 async function handleProxiedFetch(event: SwFetchEvent): Promise<Response> {
   const url = new URL(event.request.url);
   try {
     const { session, mux } = await ensureSession(false);
     const method = event.request.method.toUpperCase();
     const hasBody = method !== "GET" && method !== "HEAD";
-    let bodyBytes: Uint8Array | null = null;
-    if (hasBody) {
-      const buf = await event.request.arrayBuffer();
-      if (buf.byteLength > 0) bodyBytes = new Uint8Array(buf);
-    }
-
     const res = await mux.proxyHttp({
       app: session.app,
       method,
       path: `${url.pathname}${url.search}`,
       headers: collectRequestHeaders(event.request),
-      body: bodyBytes,
+      body: hasBody ? event.request.body : null,
+      useCookies: event.request.credentials !== "omit",
       signal: event.request.signal,
     });
 
     const outHeaders = new Headers();
     let contentType = "";
-    let hasContentEncoding = false;
+
     for (const [key, value] of res.headers) {
       const lower = key.toLowerCase();
       if (lower === "content-type") contentType = value.toLowerCase();
-      if (lower === "content-encoding") hasContentEncoding = true;
+      if (lower === "set-cookie") continue;
       outHeaders.append(key, value);
     }
 
@@ -199,19 +145,23 @@ async function handleProxiedFetch(event: SwFetchEvent): Promise<Response> {
       return new Response(null, { status: res.status, headers: outHeaders });
     }
 
-    if (contentType.includes("text/html") && !hasContentEncoding) {
-      const buffered = await readHtmlOrPassthrough(res.body, MAX_HTML_INJECT_BYTES);
-      if ("complete" in buffered) {
-        const html = new TextDecoder().decode(buffered.complete);
-        const injected = injectWsShimHtml(html);
-        outHeaders.delete("content-length");
-        return new Response(injected, { status: res.status, headers: outHeaders });
+    if (contentType.split(";")[0].trim() === "text/html" && res.status !== 206) {
+      try {
+        return new Response(proxyHtmlStream(res.body, outHeaders), {
+          status: res.status,
+          headers: outHeaders,
+        });
+      } catch (error) {
+        res.abort();
+        throw error;
       }
-      return new Response(buffered.replay, { status: res.status, headers: outHeaders });
     }
 
     return new Response(res.body, { status: res.status, headers: outHeaders });
   } catch (err) {
+    if (err instanceof ProxyBodyTooLargeError) {
+      return new Response(err.message, { status: 413 });
+    }
     const msg = err instanceof Error ? err.message : String(err);
     const hubHref = activeSession?.hubOrigin || deriveHubOriginFromSubdomain(sw.location.origin);
     return new Response(

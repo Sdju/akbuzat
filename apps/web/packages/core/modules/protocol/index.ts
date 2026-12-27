@@ -62,6 +62,7 @@ export {
   deriveHubOriginFromSubdomain,
   encodeProxyBootstrapHash,
   injectWsShimHtml,
+  proxyHtmlStream,
   isIpHostname,
   isSubdomainInternalPath,
   slugifyDnsLabel,

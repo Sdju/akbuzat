@@ -26,6 +26,7 @@ export interface ReconnectingMuxOptions {
   retryDelayMs?: number;
   keepaliveMs?: number;
   autoReconnect?: boolean;
+  expiresAtMs?: number;
   onStatus?: (status: TunnelStatusSnapshot) => void;
 }
 
@@ -48,9 +49,21 @@ export class ReconnectingMuxClient {
     lastError: null,
   };
   private disposed = false;
+  private expiryTimer?: ReturnType<typeof setTimeout>;
 
   constructor(options: ReconnectingMuxOptions) {
     this.options = options;
+    if (options.expiresAtMs && options.expiresAtMs > Date.now()) {
+      this.expiryTimer = setTimeout(() => this.close(), options.expiresAtMs - Date.now());
+    }
+  }
+
+  private checkActive(): void {
+    if (this.options.expiresAtMs && Date.now() >= this.options.expiresAtMs) {
+      this.close();
+      throw new Error("Сессия E2E-прокси истекла");
+    }
+    if (this.disposed) throw new Error("Клиент туннеля остановлен");
   }
 
   getStatus(): TunnelStatusSnapshot {
@@ -84,7 +97,7 @@ export class ReconnectingMuxClient {
   }
 
   async ensureConnected(): Promise<MuxNoiseSession> {
-    if (this.disposed) throw new Error("Клиент туннеля остановлен");
+    this.checkActive();
     if (this.session && !this.session.isClosed) return this.session;
     if (this.connecting) return await this.connecting;
 
@@ -122,7 +135,7 @@ export class ReconnectingMuxClient {
     const retryDelayMs = this.options.retryDelayMs ?? 120;
     let lastError: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
-      if (this.disposed) throw new Error("Клиент туннеля остановлен");
+      this.checkActive();
       try {
         const channel = await NoiseWebSocketChannel.connect({
           url: this.options.url,
@@ -175,8 +188,22 @@ export class ReconnectingMuxClient {
   }
 
   async proxyHttp(req: MuxHttpRequest): Promise<MuxHttpResponse> {
-    const session = await this.ensureConnected();
-    return await session.proxyHttp(req);
+    const { signal } = req;
+    signal?.throwIfAborted();
+    const connecting = this.ensureConnected();
+    if (!signal) return (await connecting).proxyHttp(req);
+    // Cancelling one fetch must not tear down a shared connection attempt.
+    let abort: () => void;
+    const cancelled = new Promise<never>((_, reject) => {
+      abort = () => reject(signal.reason);
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    try {
+      const session = await Promise.race([connecting, cancelled]);
+      return session.proxyHttp(req);
+    } finally {
+      signal.removeEventListener("abort", abort!);
+    }
   }
 
   async openWs(req: MuxWsOpenRequest, handlers: MuxWsHandlers): Promise<MuxWsHandle> {
@@ -197,7 +224,9 @@ export class ReconnectingMuxClient {
   }
 
   close(): void {
+    if (this.disposed) return;
     this.disposed = true;
+    clearTimeout(this.expiryTimer);
     this.clearReconnectTimer();
     const prev = this.session;
     this.session = null;

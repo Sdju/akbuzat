@@ -43,6 +43,7 @@ export interface MuxHttpRequest {
   headers: Array<[string, string]>;
   body?: ReadableStream<Uint8Array> | Uint8Array | null;
   signal?: AbortSignal;
+  useCookies?: boolean;
 }
 
 export interface MuxHttpResponse {

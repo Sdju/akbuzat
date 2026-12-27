@@ -264,7 +264,7 @@ async fn connect(
                     st.last_error = None;
                 });
                 sessions.spawn(async move {
-                    let _ = serve(api_c.clone(), cid.clone(), grant_c, channel, false, cancel_c)
+                    let _ = serve(api_c.clone(), cid.clone(), grant_c, channel, SessionKind::Operator, cancel_c)
                         .await;
                     let remaining = counter_c.fetch_sub(1, Ordering::SeqCst).saturating_sub(1);
                     update_status(&api_c, &cid, |st| {
@@ -297,6 +297,7 @@ fn connect_ephemeral(
 ) -> Pin<Box<dyn Future<Output = ()> + Send>> {
     Box::pin(async move {
         let mut sessions = JoinSet::new();
+        let cookies = Arc::new(reqwest::cookie::Jar::default());
         let label = format!("{parent_client_id}:proxy:{app_id}");
         loop {
             if *cancel_rx.borrow() || Instant::now() >= expires_at {
@@ -335,10 +336,11 @@ fn connect_ephemeral(
                 Ok(channel) => {
                     let api_c = api.clone();
                     let label_c = label.clone();
+                    let jar = cookies.clone();
                     let grant_c = grant.clone();
                     let cancel_c = cancel_rx.clone();
                     sessions.spawn(async move {
-                        let _ = serve(api_c, label_c, grant_c, channel, true, cancel_c).await;
+                        let _ = serve(api_c, label_c, grant_c, channel, SessionKind::Proxy(jar), cancel_c).await;
                     });
                 }
                 Err(_) => {
@@ -433,12 +435,17 @@ async fn create_ephemeral_proxy_session(
     }))
 }
 
+enum SessionKind {
+    Operator,
+    Proxy(Arc<reqwest::cookie::Jar>),
+}
+
 async fn serve(
     api: Arc<Api>,
     client_id: String,
     grant: Grant,
     mut channel: Channel,
-    proxy_only: bool,
+    kind: SessionKind,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> Result<()> {
     let first = tokio::select! {
@@ -449,9 +456,9 @@ async fn serve(
         return Err("revoked".into());
     }
     if first.first() == Some(&MUX_VERSION) {
-        return serve_mux(api, client_id, grant, channel, first, proxy_only, cancel_rx).await;
+        return serve_mux(api, client_id, grant, channel, first, kind, cancel_rx).await;
     }
-    if proxy_only {
+    if matches!(kind, SessionKind::Proxy(_)) {
         return Err("ephemeral proxy session requires mux v2".into());
     }
     serve_v1(api, client_id, grant, channel, first, cancel_rx).await
@@ -552,9 +559,13 @@ async fn serve_mux(
     grant: Grant,
     channel: Channel,
     first_raw: Vec<u8>,
-    proxy_only: bool,
+    kind: SessionKind,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> Result<()> {
+    let cookies = match &kind {
+        SessionKind::Operator => None,
+        SessionKind::Proxy(jar) => Some(jar),
+    };
     let (outbound_tx, outbound_rx) = mpsc::channel::<Vec<u8>>(256);
     let (inbound_tx, mut inbound_rx) = mpsc::channel::<Vec<u8>>(256);
     let (done_tx, mut done_rx) = mpsc::unbounded_channel::<StreamDone>();
@@ -633,7 +644,7 @@ async fn serve_mux(
                 let Ok(req) = serde_json::from_slice::<Value>(&frame.payload) else {
                     continue;
                 };
-                if proxy_only {
+                if matches!(kind, SessionKind::Proxy(_)) {
                     let id = req.get("id").cloned().unwrap_or(json!(1));
                     let reply = response_envelope(&id, Err(PERMISSION_DENIED));
                     if let Ok(resp) = MuxFrame::json(FrameKind::RpcRes, stream_id, &reply) {
@@ -705,8 +716,9 @@ async fn serve_mux(
                 let client_c = client.clone();
                 let tx_c = outbound_tx.clone();
                 let done_c = done_tx.clone();
+                let jar = cookies.cloned();
                 let abort_handle = tasks.spawn(async move {
-                    handle_http_stream(api_c, grant_c, client_c, stream_id, head, body_rx, tx_c)
+                    handle_http_stream(jar, api_c, grant_c, client_c, stream_id, head, body_rx, tx_c)
                         .await;
                     let _ = done_c.send(StreamDone::Http(stream_id));
                 });
@@ -770,8 +782,9 @@ async fn serve_mux(
                 let client_c = client.clone();
                 let tx_c = outbound_tx.clone();
                 let done_c = done_tx.clone();
+                let jar = cookies.cloned();
                 let abort_handle = tasks.spawn(async move {
-                    handle_ws_stream(api_c, grant_c, client_c, stream_id, open, wrx, tx_c).await;
+                    handle_ws_stream(jar, api_c, grant_c, client_c, stream_id, open, wrx, tx_c).await;
                     let _ = done_c.send(StreamDone::Ws(stream_id));
                 });
                 ws_streams.insert(stream_id, (wtx, abort_handle));

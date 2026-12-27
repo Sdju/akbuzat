@@ -2,6 +2,7 @@ import { NoiseKKHandshake, NoiseTransport } from "./kk.ts";
 
 export interface BinarySocketLike {
   binaryType: string;
+  readonly bufferedAmount?: number;
   readonly readyState: number;
   send(data: Uint8Array | ArrayBuffer): void;
   close(code?: number, reason?: string): void;
@@ -211,6 +212,10 @@ export class NoiseWebSocketChannel {
     while (this.waiters.length) {
       this.waiters.shift()!.reject(error);
     }
+  }
+
+  get bufferedAmount(): number {
+    return this.ws.bufferedAmount ?? 0;
   }
 
   sendRaw(bytes: Uint8Array): void {

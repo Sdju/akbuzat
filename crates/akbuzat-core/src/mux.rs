@@ -140,6 +140,8 @@ pub struct HttpRequestHead {
     pub headers: Vec<(String, String)>,
     #[serde(default)]
     pub has_body: bool,
+    #[serde(default)]
+    pub use_cookies: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

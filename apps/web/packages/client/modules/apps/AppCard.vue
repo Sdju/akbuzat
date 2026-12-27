@@ -59,8 +59,11 @@ const extraDomains = computed<string[]>(() => {
   }
 });
 
+const isStatic = computed(() => props.app.runtime === "static");
+
 const runtimeLabel = computed(() => {
   const rt = props.app.runtime ?? "process";
+  if (rt === "static") return props.app.spa ? "static · SPA" : "static";
   return props.app.image ? `${rt}: ${props.app.image}` : rt;
 });
 
@@ -104,7 +107,7 @@ function confirmRemove() {
           <UiStatusDot :tone="app.running ? 'success' : 'muted'" :size="9" />
           <UiHeading as="h2" size="md">{{ app.id }}</UiHeading>
           <UiBadge :tone="app.running ? 'success' : 'neutral'">
-            {{ app.running ? "Запущено" : "Остановлено" }}
+            {{ isStatic ? "Активно" : app.running ? "Запущено" : "Остановлено" }}
           </UiBadge>
           <UiBadge tone="neutral">{{ runtimeLabel }}</UiBadge>
           <UiBadge v-if="app.transport === 'none'" tone="neutral">фоновый</UiBadge>
@@ -142,6 +145,13 @@ function confirmRemove() {
             depends_on: {{ dep }}
           </UiBadge>
         </div>
+        <UiHint v-if="isStatic && app.staticRoot">
+          Каталог: <code>{{ app.staticRoot }}</code>
+          <span v-if="app.staticIndex && app.staticIndex !== 'index.html'">
+            · index: <code>{{ app.staticIndex }}</code>
+          </span>
+          <span v-if="app.staticBrowse"> · browse</span>
+        </UiHint>
         <UiHint v-if="app.lastError && !app.running">
           Последняя ошибка: {{ app.lastError }}
           <span v-if="app.restarts"> · рестартов: {{ app.restarts }}</span>
@@ -150,6 +160,7 @@ function confirmRemove() {
 
       <UiInline :gap="2" wrap>
         <UiButton
+          v-if="!isStatic"
           size="sm"
           appearance="quiet"
           :active="Boolean(app.autostart)"
@@ -170,12 +181,12 @@ function confirmRemove() {
           <AppIcon name="external-link" />
           <span>Открыть</span>
         </UiButton>
-        <UiButton size="sm" appearance="quiet" @click="showLogs = !showLogs">
+        <UiButton v-if="!isStatic" size="sm" appearance="quiet" @click="showLogs = !showLogs">
           <AppIcon name="terminal" />
           <span>{{ showLogs ? "Скрыть логи" : "Логи" }}</span>
         </UiButton>
         <UiButton
-          v-if="!app.running"
+          v-if="!isStatic && !app.running"
           size="sm"
           appearance="solid"
           tone="accent"
@@ -186,7 +197,7 @@ function confirmRemove() {
           <span>Запустить</span>
         </UiButton>
         <UiButton
-          v-else
+          v-else-if="!isStatic"
           size="sm"
           tone="danger"
           :busy="busyId === app.id"
@@ -211,9 +222,9 @@ function confirmRemove() {
       </UiInline>
     </div>
 
-    <AppLogsDrawer v-if="showLogs" :app-id="app.id" />
+    <AppLogsDrawer v-if="!isStatic && showLogs" :app-id="app.id" />
 
-    <div class="leases-section">
+    <div v-if="!isStatic" class="leases-section">
       <UiInline justify="between" wrap>
         <span class="section-label">Удержания ({{ app.leases?.length ?? 0 }})</span>
         <UiButton

@@ -390,6 +390,14 @@ fn default_restart_delay_seconds() -> u64 {
     2
 }
 
+fn default_static_index() -> String {
+    "index.html".to_owned()
+}
+
+fn is_default_static_index(v: &str) -> bool {
+    v == "index.html"
+}
+
 fn is_false(v: &bool) -> bool {
     !*v
 }
@@ -438,6 +446,7 @@ pub enum AppRuntime {
     Docker,
     Podman,
     Compose,
+    Static,
 }
 
 impl AppRuntime {
@@ -447,6 +456,7 @@ impl AppRuntime {
             Self::Docker => "docker",
             Self::Podman => "podman",
             Self::Compose => "compose",
+            Self::Static => "static",
         }
     }
 }
@@ -532,6 +542,37 @@ pub struct ComposeConfig {
     pub api_access: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaticConfig {
+    /// Root directory to serve static files from (resolved relative to `cwd` if relative; defaults to `cwd`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root: Option<PathBuf>,
+    /// Enable SPA fallback (rewrite missing paths to `/<index>`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub spa: bool,
+    /// Directory index file and SPA fallback target (default `"index.html"`).
+    #[serde(
+        default = "default_static_index",
+        skip_serializing_if = "is_default_static_index"
+    )]
+    pub index: String,
+    /// Enable Caddy directory listing (`file_server browse`).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub browse: bool,
+}
+
+impl Default for StaticConfig {
+    fn default() -> Self {
+        Self {
+            root: None,
+            spa: false,
+            index: default_static_index(),
+            browse: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AppConfig {
@@ -581,6 +622,8 @@ pub struct AppConfig {
     pub container: Option<ContainerConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compose: Option<ComposeConfig>,
+    #[serde(rename = "static", default, skip_serializing_if = "Option::is_none")]
+    pub static_site: Option<StaticConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TraySpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -619,15 +662,42 @@ impl AppConfig {
                     Transport::None
                 }
             }
+            AppRuntime::Static => Transport::Static,
         })
     }
 
     pub fn resolved_ready_check(&self) -> ReadyCheck {
         self.ready_check
             .unwrap_or_else(|| match self.resolved_transport() {
-                Transport::None => ReadyCheck::None,
+                Transport::None | Transport::Static => ReadyCheck::None,
                 Transport::Tcp | Transport::Unix => ReadyCheck::Http,
             })
+    }
+
+    pub fn resolved_static_config(&self) -> Option<StaticConfig> {
+        (self.runtime == AppRuntime::Static).then(|| self.static_site.clone().unwrap_or_default())
+    }
+
+    /// Resolves the static site root path (relative to `cwd` if `static.root` is relative,
+    /// or `cwd` itself if `static.root` is omitted).
+    pub fn resolved_static_root(&self) -> Option<PathBuf> {
+        let cfg = self.resolved_static_config()?;
+        let path = match cfg.root {
+            Some(root) if root.is_absolute() => root,
+            Some(root) => self.cwd.join(root),
+            None => self.cwd.clone(),
+        };
+        Some(path)
+    }
+
+    /// Resolves the static site root to an absolute path using `base_dir` when relative.
+    pub fn resolved_static_root_from(&self, base_dir: &Path) -> Option<PathBuf> {
+        let path = self.resolved_static_root()?;
+        if path.is_absolute() {
+            Some(path)
+        } else {
+            Some(base_dir.join(path))
+        }
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -658,6 +728,22 @@ impl AppConfig {
                 self.id
             )
             .into());
+        }
+        if self.runtime != AppRuntime::Static {
+            if transport == Transport::Static {
+                return Err(format!(
+                    "app '{}': transport = \"static\" is only valid for runtime = \"static\"",
+                    self.id
+                )
+                .into());
+            }
+            if self.static_site.is_some() {
+                return Err(format!(
+                    "app '{}': [apps.static] requires runtime = \"static\"",
+                    self.id
+                )
+                .into());
+            }
         }
         match self.runtime {
             AppRuntime::Process => {
@@ -721,6 +807,63 @@ impl AppConfig {
                     .into());
                 }
             }
+            AppRuntime::Static => {
+                if transport != Transport::Static {
+                    return Err(format!(
+                        "app '{}': static runtime requires transport = \"static\"",
+                        self.id
+                    )
+                    .into());
+                }
+                if ready != ReadyCheck::None {
+                    return Err(format!(
+                        "app '{}': static runtime requires ready_check = \"none\"",
+                        self.id
+                    )
+                    .into());
+                }
+                if !self.argv.is_empty() {
+                    return Err(
+                        format!("app '{}': static runtime does not use argv", self.id).into(),
+                    );
+                }
+                if self.container.is_some() || self.compose.is_some() {
+                    return Err(format!(
+                        "app '{}': static runtime cannot configure [apps.container] or [apps.compose]",
+                        self.id
+                    )
+                    .into());
+                }
+                let static_cfg = self.resolved_static_config().unwrap_or_default();
+                let root_path = self.resolved_static_root().unwrap_or_default();
+                let root_str = root_path.to_string_lossy();
+                if root_str.trim().is_empty()
+                    || root_str.contains('\n')
+                    || root_str.contains('\r')
+                    || root_str.contains('\0')
+                {
+                    return Err(format!(
+                        "app '{}': static root path must be non-empty and single-line",
+                        self.id
+                    )
+                    .into());
+                }
+                let idx = static_cfg.index.as_str();
+                if idx.is_empty()
+                    || idx.starts_with('/')
+                    || idx.contains('\\')
+                    || idx.contains("..")
+                    || idx.chars().any(|c| {
+                        c.is_whitespace() || c.is_control() || matches!(c, '"' | '{' | '}')
+                    })
+                {
+                    return Err(format!(
+                        "app '{}': invalid static.index '{}'",
+                        self.id, static_cfg.index
+                    )
+                    .into());
+                }
+            }
         }
         Ok(())
     }
@@ -731,7 +874,7 @@ impl AppConfig {
                 self.container.as_ref().is_some_and(|c| c.api_access)
             }
             AppRuntime::Compose => self.compose.as_ref().is_some_and(|c| c.api_access),
-            AppRuntime::Process => false,
+            AppRuntime::Process | AppRuntime::Static => false,
         }
     }
 }
@@ -759,6 +902,7 @@ pub enum Transport {
     Tcp,
     Unix,
     None,
+    Static,
 }
 
 impl Transport {
@@ -767,6 +911,7 @@ impl Transport {
             Self::Tcp => "tcp",
             Self::Unix => "unix",
             Self::None => "none",
+            Self::Static => "static",
         }
     }
 }
@@ -1129,5 +1274,86 @@ mod tests {
             "#,
         );
         assert!(bad_restart_delay.validate().is_err());
+    }
+
+    #[test]
+    fn validates_static_and_spa_apps() {
+        let cfg = parse_config(
+            r#"
+            [[apps]]
+            id = "docs"
+            runtime = "static"
+            cwd = "./docs-site"
+
+            [[apps]]
+            id = "myspa"
+            runtime = "static"
+            cwd = "/srv/frontend"
+            domain = "app.local"
+
+            [apps.static]
+            root = "dist"
+            spa = true
+            index = "app.html"
+            browse = true
+            "#,
+        );
+        let domains = cfg.validate().unwrap();
+        assert_eq!(cfg.apps[0].resolved_transport(), Transport::Static);
+        assert_eq!(cfg.apps[0].resolved_ready_check(), ReadyCheck::None);
+        assert_eq!(
+            cfg.apps[0].resolved_static_root().as_deref(),
+            Some(Path::new("./docs-site"))
+        );
+        assert!(!cfg.apps[0].resolved_static_config().unwrap().spa);
+        assert!(domains.apps.contains_key("docs"));
+
+        assert_eq!(
+            cfg.apps[1].resolved_static_root().as_deref(),
+            Some(Path::new("/srv/frontend/dist"))
+        );
+        let spa_cfg = cfg.apps[1].resolved_static_config().unwrap();
+        assert!(spa_cfg.spa);
+        assert_eq!(spa_cfg.index, "app.html");
+        assert!(spa_cfg.browse);
+        assert_eq!(
+            domains.apps["myspa"].primary_url("/").as_deref(),
+            Some("https://app.local:8443/")
+        );
+
+        // Static app cannot specify argv
+        let bad_argv = parse_config(
+            r#"
+            [[apps]]
+            id = "bad"
+            runtime = "static"
+            argv = ["caddy", "file-server"]
+            "#,
+        );
+        assert!(bad_argv.validate().is_err());
+
+        // Process app cannot use [apps.static]
+        let bad_section = parse_config(
+            r#"
+            [[apps]]
+            id = "bad"
+            argv = ["node", "server.mjs", "{port}"]
+            [apps.static]
+            spa = true
+            "#,
+        );
+        assert!(bad_section.validate().is_err());
+
+        // Path traversal / invalid index rejected
+        let bad_index = parse_config(
+            r#"
+            [[apps]]
+            id = "bad"
+            runtime = "static"
+            [apps.static]
+            index = "../secret.html"
+            "#,
+        );
+        assert!(bad_index.validate().is_err());
     }
 }

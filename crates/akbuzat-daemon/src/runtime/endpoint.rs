@@ -63,7 +63,7 @@ impl Endpoint {
                     Err(format!("Unix sockets unavailable for {}, use tcp", path.display()).into())
                 }
             }
-            Transport::None => Ok(Self::None),
+            Transport::None | Transport::Static => Ok(Self::None),
         }
     }
 

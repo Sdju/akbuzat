@@ -107,16 +107,27 @@ impl RuntimeControl {
         )
         .with_admin_addr(admin_addr);
 
+        let base_dir = self
+            .config_path
+            .canonicalize()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .or_else(|| std::env::current_dir().ok())
+            .unwrap_or_else(|| PathBuf::from("."));
+
         let entries: Vec<_> = {
             let map = reg.read().unwrap();
             map.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
         };
-        for (id, inst) in entries {
+        for (_id, inst) in entries {
             let guard = inst.lock().await;
-            if let (Some(upstream), Some(app_domains)) = (guard.upstream()?, guard.domains.as_ref())
-            {
-                caddy.add_app_with_domains(&id, &upstream, app_domains.patterns.clone());
-            }
+            let upstream = guard.upstream()?;
+            caddy.register_app(
+                &guard.app,
+                upstream.as_deref(),
+                guard.domains.as_ref(),
+                &base_dir,
+            );
         }
         caddy.reload(&self.runtime_dir).await
     }

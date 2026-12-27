@@ -89,7 +89,36 @@ permissions = ["lifecycle.hold", "services.echo.copy", "events.emit.demo.done"]
 В режиме `tabs` отсчёт пяти секунд начинается, когда расширение сообщает
 о закрытии последней вкладки. Без расширения используйте `manual` и останавливайте
 приложение командой `akbuzat apps stop`. После изменения конфигурации
-перезапустите демон.
+перезапустите демон или выполните `akbuzat apps reload`.
+
+### Статические сайты и SPA
+
+Для статических страниц и SPA-приложений не нужно запускать отдельный сервер:
+укажите `runtime = "static"`, и Caddy будет отдавать файлы напрямую по HTTPS
+(с `encode zstd gzip`, опциональным SPA-фоллбеком на `index.html` и листингом
+каталогов):
+
+```toml
+[[apps]]
+id = "myspa"
+runtime = "static"
+cwd = "/path/to/project"
+
+[apps.static]
+root = "dist"          # каталог со статикой (по умолчанию cwd)
+spa = true             # перенаправлять несуществующие пути на /index.html
+index = "index.html"   # индексный файл (по умолчанию "index.html")
+browse = false         # листинг каталога (по умолчанию false)
+```
+
+То же самое можно добавить на лету без перезапуска демона:
+
+```bash
+akbuzat apps add myspa --engine static --root /path/to/project/dist --spa
+```
+
+Если у SPA указан `depends_on = ["backend"]`, открытие сайта в браузере
+автоматически поднимет зависимый backend-сервис.
 
 ### Настройка доменов (опционально)
 

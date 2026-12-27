@@ -58,15 +58,17 @@ impl Api {
             .ok_or(UNKNOWN_APP)?;
 
         if method == "apps.start" {
-            let already_running = {
+            let needs_start = {
                 let mut guard = instance.lock().await;
                 let running = guard.running();
                 if !running {
                     guard.reset_restart_state();
                 }
-                running
+                !running
+                    || (guard.app.runtime == crate::config::AppRuntime::Static
+                        && !guard.app.depends_on.is_empty())
             };
-            if !already_running {
+            if needs_start {
                 ensure_with_deps(&self.reg, id, true)
                     .await
                     .map_err(|_| START_FAILED)?;
@@ -81,6 +83,11 @@ impl Api {
         }
         let is_running = app.running();
         let sup = app.supervision();
+        let static_cfg = app.app.resolved_static_config();
+        let static_root = app
+            .app
+            .resolved_static_root()
+            .map(|p| p.to_string_lossy().into_owned());
         Ok(json!({
             "id": id,
             "running": is_running,
@@ -107,6 +114,10 @@ impl Api {
             "lastError": sup.last_error,
             "image": app.app.container.as_ref().map(|c| c.image.as_str()),
             "composeFiles": app.app.compose.as_ref().map(|c| &c.files),
+            "staticRoot": static_root,
+            "spa": static_cfg.as_ref().map(|s| s.spa),
+            "staticIndex": static_cfg.as_ref().map(|s| s.index.as_str()),
+            "staticBrowse": static_cfg.as_ref().map(|s| s.browse),
             "url": app.domains.as_ref().and_then(|d| d.primary_url("/")),
             "domains": app.domains.as_ref().map(|d| d.pattern_strings()).unwrap_or_default(),
             "leases": app.session.lock().unwrap().list(),

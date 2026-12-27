@@ -18,10 +18,14 @@ const emit = defineEmits<{
 }>();
 
 const formId = ref("");
-const formRuntime = ref<"docker" | "podman" | "compose" | "process">("docker");
+const formRuntime = ref<"docker" | "podman" | "compose" | "process" | "static">("docker");
 const formImage = ref("");
 const formPort = ref("");
 const formArgv = ref("");
+const formStaticRoot = ref("./dist");
+const formStaticSpa = ref(true);
+const formStaticIndex = ref("index.html");
+const formStaticBrowse = ref(false);
 const formComposeFiles = ref("docker-compose.yml");
 const formComposeService = ref("");
 const formReadyCheck = ref<"http" | "tcp" | "none">("http");
@@ -52,6 +56,23 @@ function onSubmit() {
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+  if (formRuntime.value === "static") {
+    const root = formStaticRoot.value.trim();
+    const index = formStaticIndex.value.trim() || "index.html";
+    const config: Record<string, unknown> = {
+      id,
+      runtime: "static",
+      static: {
+        ...(root ? { root } : {}),
+        ...(formStaticSpa.value ? { spa: true } : {}),
+        ...(index !== "index.html" ? { index } : {}),
+        ...(formStaticBrowse.value ? { browse: true } : {}),
+      },
+      ...(dependsOn.length ? { depends_on: dependsOn } : {}),
+    };
+    emit("submit", { id, config });
+    return;
+  }
   const portNum = formPort.value.trim() ? Number(formPort.value.trim()) : undefined;
   const config: Record<string, unknown> = {
     id,
@@ -116,9 +137,10 @@ function onSubmit() {
             <option value="podman">podman</option>
             <option value="compose">compose</option>
             <option value="process">process</option>
+            <option value="static">static (SPA / HTML)</option>
           </select>
         </UiField>
-        <UiField label="Lifetime">
+        <UiField v-if="formRuntime !== 'static'" label="Lifetime">
           <select v-model="formLifetime" class="native-select">
             <option value="manual">manual</option>
             <option value="tabs">tabs</option>
@@ -126,7 +148,34 @@ function onSubmit() {
         </UiField>
       </div>
 
-      <div v-if="formRuntime === 'docker' || formRuntime === 'podman'" class="form-grid">
+      <div v-if="formRuntime === 'static'" class="form-grid">
+        <UiField v-slot="{ control }" label="Каталог со статикой (root)">
+          <UiControl v-bind="control" v-model="formStaticRoot" placeholder="./dist" mono />
+        </UiField>
+        <UiField v-slot="{ control }" label="Индексный файл (index)">
+          <UiControl v-bind="control" v-model="formStaticIndex" placeholder="index.html" mono />
+        </UiField>
+        <UiField label="Режим SPA / листинг">
+          <div class="checkbox-stack">
+            <label class="checkbox-row">
+              <input v-model="formStaticSpa" type="checkbox" />
+              <span>SPA fallback (→ /index)</span>
+            </label>
+            <label class="checkbox-row">
+              <input v-model="formStaticBrowse" type="checkbox" />
+              <span>Листинг каталога (browse)</span>
+            </label>
+          </div>
+        </UiField>
+      </div>
+
+      <div v-if="formRuntime === 'static'" class="form-grid">
+        <UiField v-slot="{ control }" label="depends_on (опционально, ID через запятую)">
+          <UiControl v-bind="control" v-model="formDependsOn" placeholder="api" mono />
+        </UiField>
+      </div>
+
+      <div v-else-if="formRuntime === 'docker' || formRuntime === 'podman'" class="form-grid">
         <UiField v-slot="{ control }" label="Образ (image)">
           <UiControl v-bind="control" v-model="formImage" placeholder="nginx:alpine" mono />
         </UiField>
@@ -159,66 +208,68 @@ function onSubmit() {
         </UiField>
       </div>
 
-      <div class="form-grid">
-        <UiField label="Проверка готовности">
-          <select v-model="formReadyCheck" class="native-select">
-            <option value="http">http</option>
-            <option value="tcp">tcp</option>
-            <option value="none">none</option>
-          </select>
-        </UiField>
-        <UiField v-slot="{ control }" label="HTTP ready_path">
-          <UiControl v-bind="control" v-model="formReadyPath" placeholder="/healthz" mono />
-        </UiField>
-        <UiField v-slot="{ control }" label="Таймаут старта / стопа (с)">
-          <UiInline :gap="2">
-            <UiControl v-bind="control" v-model="formStartTimeout" type="number" min="1" mono />
-            <UiControl v-model="formStopTimeout" type="number" min="1" mono />
-          </UiInline>
-        </UiField>
-      </div>
+      <template v-if="formRuntime !== 'static'">
+        <div class="form-grid">
+          <UiField label="Проверка готовности">
+            <select v-model="formReadyCheck" class="native-select">
+              <option value="http">http</option>
+              <option value="tcp">tcp</option>
+              <option value="none">none</option>
+            </select>
+          </UiField>
+          <UiField v-slot="{ control }" label="HTTP ready_path">
+            <UiControl v-bind="control" v-model="formReadyPath" placeholder="/healthz" mono />
+          </UiField>
+          <UiField v-slot="{ control }" label="Таймаут старта / стопа (с)">
+            <UiInline :gap="2">
+              <UiControl v-bind="control" v-model="formStartTimeout" type="number" min="1" mono />
+              <UiControl v-model="formStopTimeout" type="number" min="1" mono />
+            </UiInline>
+          </UiField>
+        </div>
 
-      <div class="form-grid">
-        <UiField v-slot="{ control }" label="depends_on (ID через запятую)">
-          <UiControl v-bind="control" v-model="formDependsOn" placeholder="postgres, redis" mono />
-        </UiField>
-        <UiField
-          v-if="formRuntime === 'docker' || formRuntime === 'podman'"
-          label="Volumes (по строке)"
-        >
-          <textarea v-model="formVolumes" class="native-textarea" rows="2" placeholder="./data:/data" />
-        </UiField>
-        <UiField label="Переменные окружения (KEY=VAL по строке)">
-          <textarea
-            v-model="formEnv"
-            class="native-textarea"
-            rows="2"
-            placeholder="NODE_ENV=production"
-          />
-        </UiField>
-      </div>
+        <div class="form-grid">
+          <UiField v-slot="{ control }" label="depends_on (ID через запятую)">
+            <UiControl v-bind="control" v-model="formDependsOn" placeholder="postgres, redis" mono />
+          </UiField>
+          <UiField
+            v-if="formRuntime === 'docker' || formRuntime === 'podman'"
+            label="Volumes (по строке)"
+          >
+            <textarea v-model="formVolumes" class="native-textarea" rows="2" placeholder="./data:/data" />
+          </UiField>
+          <UiField label="Переменные окружения (KEY=VAL по строке)">
+            <textarea
+              v-model="formEnv"
+              class="native-textarea"
+              rows="2"
+              placeholder="NODE_ENV=production"
+            />
+          </UiField>
+        </div>
 
-      <div class="form-grid">
-        <UiField label="Автозагрузка Akbuzat">
-          <label class="checkbox-row">
-            <input v-model="formAutostart" type="checkbox" />
-            <span>Поднимать при старте демона</span>
-          </label>
-        </UiField>
-        <UiField label="Перезапуск при падении">
-          <select v-model="formRestart" class="native-select">
-            <option value="no">no (не перезапускать)</option>
-            <option value="on-failure">on-failure (при ошибке)</option>
-            <option value="always">always (всегда)</option>
-          </select>
-        </UiField>
-        <UiField v-slot="{ control }" label="Порядок / задержка старта (с)">
-          <UiInline :gap="2">
-            <UiControl v-bind="control" v-model="formAutostartOrder" type="number" mono />
-            <UiControl v-model="formAutostartDelay" type="number" min="0" mono />
-          </UiInline>
-        </UiField>
-      </div>
+        <div class="form-grid">
+          <UiField label="Автозагрузка Akbuzat">
+            <label class="checkbox-row">
+              <input v-model="formAutostart" type="checkbox" />
+              <span>Поднимать при старте демона</span>
+            </label>
+          </UiField>
+          <UiField label="Перезапуск при падении">
+            <select v-model="formRestart" class="native-select">
+              <option value="no">no (не перезапускать)</option>
+              <option value="on-failure">on-failure (при ошибке)</option>
+              <option value="always">always (всегда)</option>
+            </select>
+          </UiField>
+          <UiField v-slot="{ control }" label="Порядок / задержка старта (с)">
+            <UiInline :gap="2">
+              <UiControl v-bind="control" v-model="formAutostartOrder" type="number" mono />
+              <UiControl v-model="formAutostartDelay" type="number" min="0" mono />
+            </UiInline>
+          </UiField>
+        </div>
+      </template>
 
       <UiInline justify="end" :gap="2">
         <UiButton type="button" size="sm" appearance="quiet" @click="emit('cancel')">
@@ -254,6 +305,10 @@ function onSubmit() {
   color: var(--text);
   font-family: var(--mono);
   font-size: var(--fs-xs);
+}
+.checkbox-stack {
+  display: grid;
+  gap: 2px;
 }
 .checkbox-row {
   display: inline-flex;

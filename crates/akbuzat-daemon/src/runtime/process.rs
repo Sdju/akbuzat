@@ -224,7 +224,7 @@ impl Instance {
 
     /// Checks whether a supervised process/container has crashed and its backoff window elapsed.
     pub fn restart_due(&mut self) -> bool {
-        if self.running() {
+        if self.app.runtime == AppRuntime::Static || self.running() {
             return false;
         }
         if self.desired_running && self.next_restart_at.is_some_and(|t| t <= Instant::now()) {
@@ -288,6 +288,9 @@ impl Instance {
     }
 
     pub fn running(&mut self) -> bool {
+        if self.app.runtime == AppRuntime::Static {
+            return true;
+        }
         if let Some((child, _)) = &mut self.child {
             if let Ok(Some(status)) = child.try_wait() {
                 self.handle_child_exit(status);
@@ -311,7 +314,7 @@ impl Instance {
     }
 
     pub fn due(&mut self) -> bool {
-        if !self.running() {
+        if self.app.runtime == AppRuntime::Static || !self.running() {
             return false;
         }
         let mut session = self.session.lock().unwrap();
@@ -335,6 +338,9 @@ impl Instance {
     }
 
     pub async fn ensure(&mut self, nav: bool) -> Result<bool> {
+        if self.app.runtime == AppRuntime::Static {
+            return Ok(true);
+        }
         if let Some((child, _)) = &mut self.child {
             if let Some(status) = child.try_wait()? {
                 if nav {
@@ -425,6 +431,7 @@ impl Instance {
                 self.active_compose_project = Some(project);
                 cmd
             }
+            AppRuntime::Static => return Ok(true),
         };
 
         let (mut child, group) = platform::spawn(&mut cmd)?;
@@ -701,7 +708,12 @@ pub async fn has_running_dependent(reg: &Registry, id: &str) -> bool {
             continue;
         }
         if let Ok(mut guard) = inst.try_lock() {
-            if guard.app.depends_on.iter().any(|d| d == id) && guard.running() {
+            let active = if guard.app.runtime == AppRuntime::Static {
+                guard.present
+            } else {
+                guard.running()
+            };
+            if guard.app.depends_on.iter().any(|d| d == id) && active {
                 return true;
             }
         }
@@ -880,6 +892,58 @@ mod tests {
         assert!(inst2.supervision().restart_pending);
         inst2.stop().await;
         assert!(!inst2.supervision().restart_pending);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn static_app_is_always_running_and_respects_tab_presence_for_dependents() -> Result<()> {
+        let api_app: AppConfig = toml::from_str(
+            r#"
+            id = "api"
+            argv = ["sh", "-c", "sleep 5"]
+            transport = "none"
+            ready_check = "none"
+            lifetime = "tabs"
+            "#,
+        )?;
+        let spa_app: AppConfig = toml::from_str(
+            r#"
+            id = "spa"
+            runtime = "static"
+            depends_on = ["api"]
+            [static]
+            root = "./dist"
+            spa = true
+            "#,
+        )?;
+        let api_ep = Endpoint::new_for_app(&api_app, &std::env::temp_dir(), 103)?;
+        let spa_ep = Endpoint::new_for_app(&spa_app, &std::env::temp_dir(), 104)?;
+        let api_inst = Arc::new(Mutex::new(Instance::new(api_app, api_ep, None)));
+        let spa_inst = Arc::new(Mutex::new(Instance::new(
+            spa_app,
+            spa_ep,
+            Some(AppDomains::default_for_app("spa")),
+        )));
+        let reg = new_registry(HashMap::from([
+            ("api".to_owned(), api_inst.clone()),
+            ("spa".to_owned(), spa_inst.clone()),
+        ]));
+
+        assert!(spa_inst.lock().await.running());
+        assert!(spa_inst.lock().await.upstream()?.is_none());
+        assert!(!spa_inst.lock().await.due());
+        // Static dependent without an open tab must not block backend auto-stop.
+        assert!(!has_running_dependent(&reg, "api").await);
+        // Opening a tab on the static frontend holds its backend dependency.
+        spa_inst.lock().await.observe(true);
+        assert!(has_running_dependent(&reg, "api").await);
+        spa_inst.lock().await.observe(false);
+        assert!(!has_running_dependent(&reg, "api").await);
+
+        // ensure_with_deps starts backend dependency when navigating to static frontend.
+        assert!(ensure_with_deps(&reg, "spa", true).await?);
+        assert!(api_inst.lock().await.running());
+        api_inst.lock().await.stop().await;
         Ok(())
     }
 }

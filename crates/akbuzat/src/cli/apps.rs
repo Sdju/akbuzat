@@ -11,9 +11,25 @@ pub struct AddAppArgs {
     #[arg(value_name = "ID")]
     pub id: String,
 
-    /// Execution backend: `process`, `docker`, `podman`, or `compose`.
+    /// Execution backend: `process`, `docker`, `podman`, `compose`, or `static`.
     #[arg(long = "engine", default_value = "process", value_name = "ENGINE")]
     pub engine: String,
+
+    /// Static site root directory (for `static` runtime; defaults to `--cwd`).
+    #[arg(long, value_name = "DIR")]
+    pub root: Option<String>,
+
+    /// Enable SPA fallback to `/<index>` (for `static` runtime).
+    #[arg(long)]
+    pub spa: bool,
+
+    /// Directory index / SPA fallback filename (for `static` runtime, default `index.html`).
+    #[arg(long, value_name = "FILE")]
+    pub index: Option<String>,
+
+    /// Enable directory listing (`file_server browse`) for `static` runtime.
+    #[arg(long)]
+    pub browse: bool,
 
     /// OCI container image (required for `docker` and `podman` runtimes).
     #[arg(long, value_name = "IMAGE")]
@@ -185,7 +201,7 @@ pub enum AppsCommand {
         follow: bool,
     },
 
-    /// Register a new process, Docker, Podman, or Compose application dynamically without restarting the daemon.
+    /// Register a new process, Docker, Podman, Compose, or static/SPA application dynamically without restarting the daemon.
     Add(Box<AddAppArgs>),
 
     /// Stop and remove a registered application dynamically without restarting the daemon.
@@ -239,6 +255,10 @@ pub(crate) async fn run(command: AppsCommand, ctx: ExecContext<'_>) -> Result<()
             let AddAppArgs {
                 id,
                 engine: runtime,
+                root,
+                spa,
+                index,
+                browse,
                 image,
                 port,
                 volumes,
@@ -375,6 +395,24 @@ pub(crate) async fn run(command: AppsCommand, ctx: ExecContext<'_>) -> Result<()
                     }
                     cfg.insert("compose".into(), Value::Object(compose));
                 }
+                "static" => {
+                    let mut static_site = Map::new();
+                    if let Some(r) = root {
+                        static_site.insert("root".into(), json!(r));
+                    }
+                    if spa {
+                        static_site.insert("spa".into(), json!(true));
+                    }
+                    if let Some(idx) = index {
+                        static_site.insert("index".into(), json!(idx));
+                    }
+                    if browse {
+                        static_site.insert("browse".into(), json!(true));
+                    }
+                    if !static_site.is_empty() {
+                        cfg.insert("static".into(), Value::Object(static_site));
+                    }
+                }
                 _ => {
                     cfg.insert("argv".into(), json!(command));
                 }
@@ -488,6 +526,23 @@ mod tests {
             Command::RpcMethod(RpcCommand::Apps {
                 command: AppsCommand::Reload,
             })
+        ));
+
+        let cli = Cli::try_parse_from([
+            "akbuzat", "apps", "add", "myspa", "--engine", "static", "--root", "./dist", "--spa",
+            "--index", "app.html", "--browse",
+        ])
+        .unwrap();
+        assert!(matches!(
+            cli.command,
+            Command::RpcMethod(RpcCommand::Apps {
+                command: AppsCommand::Add(ref args)
+            }) if args.id == "myspa"
+                && args.engine == "static"
+                && args.root.as_deref() == Some("./dist")
+                && args.spa
+                && args.index.as_deref() == Some("app.html")
+                && args.browse
         ));
     }
 }

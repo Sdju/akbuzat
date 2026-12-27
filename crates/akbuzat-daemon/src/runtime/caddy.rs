@@ -1,7 +1,11 @@
 //! Caddyfile generation, managed Caddy reverse-proxy startup, and local CA trust management.
 
+use crate::config::{AppConfig, AppRuntime};
 use akbuzat_core::{
-    domain::{is_single_level_subdomain, DomainPattern, DEFAULT_BASE_DOMAIN, DEFAULT_HTTPS_PORT},
+    domain::{
+        is_single_level_subdomain, AppDomains, DomainPattern, DEFAULT_BASE_DOMAIN,
+        DEFAULT_HTTPS_PORT,
+    },
     Result,
 };
 use serde_json::json;
@@ -72,10 +76,28 @@ fn caddy_not_found_err(err: std::io::Error, bin: &Path) -> akbuzat_core::Error {
     }
 }
 
+enum CaddyAppTarget {
+    Proxy {
+        upstream: String,
+    },
+    Static {
+        root: PathBuf,
+        spa: bool,
+        index: String,
+        browse: bool,
+        with_auth: bool,
+    },
+}
+
 struct CaddyAppRoute {
     id: String,
-    upstream: String,
+    target: CaddyAppTarget,
     patterns: Vec<DomainPattern>,
+}
+
+fn quote_caddy_token(raw: &str) -> String {
+    let escaped = raw.replace('\\', "\\\\").replace('"', "\\\"");
+    format!("\"{escaped}\"")
 }
 
 pub struct Caddyfile {
@@ -143,27 +165,124 @@ impl Caddyfile {
     pub fn add_app_with_domains(&mut self, id: &str, upstream: &str, patterns: Vec<DomainPattern>) {
         self.apps.push(CaddyAppRoute {
             id: id.to_string(),
-            upstream: upstream.to_string(),
+            target: CaddyAppTarget::Proxy {
+                upstream: upstream.to_string(),
+            },
             patterns,
         });
     }
 
-    fn render_app_route(&self, id: &str, upstream: &str, indent: &str) -> String {
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_static_app_with_domains(
+        &mut self,
+        id: &str,
+        root: PathBuf,
+        spa: bool,
+        index: String,
+        browse: bool,
+        with_auth: bool,
+        patterns: Vec<DomainPattern>,
+    ) {
+        self.apps.push(CaddyAppRoute {
+            id: id.to_string(),
+            target: CaddyAppTarget::Static {
+                root,
+                spa,
+                index,
+                browse,
+                with_auth,
+            },
+            patterns,
+        });
+    }
+
+    pub fn register_app(
+        &mut self,
+        app: &AppConfig,
+        upstream: Option<&str>,
+        domains: Option<&AppDomains>,
+        base_dir: &Path,
+    ) {
+        let Some(dom) = domains else {
+            return;
+        };
+        if app.runtime == AppRuntime::Static {
+            if let (Some(cfg), Some(root)) = (
+                app.resolved_static_config(),
+                app.resolved_static_root_from(base_dir),
+            ) {
+                self.add_static_app_with_domains(
+                    &app.id,
+                    root,
+                    cfg.spa,
+                    cfg.index,
+                    cfg.browse,
+                    !app.depends_on.is_empty(),
+                    dom.patterns.clone(),
+                );
+            }
+        } else if let Some(upstream) = upstream {
+            self.add_app_with_domains(&app.id, upstream, dom.patterns.clone());
+        }
+    }
+
+    fn render_forward_auth(&self, id: &str, indent: &str) -> String {
         let cred_line = if self.credential.is_empty() {
             String::new()
         } else {
             format!("{indent}  {}\n", self.credential)
         };
         format!(
-            "{indent}route {{\n\
-             {indent} forward_auth {auth_address} {{\n\
+            "{indent} forward_auth {auth_address} {{\n\
              {cred_line}\
              {indent}  uri /check/{id}\n\
-             {indent} }}\n\
-             {indent} reverse_proxy {upstream}\n\
-             {indent}}}\n",
+             {indent} }}\n",
             auth_address = self.auth_address,
         )
+    }
+
+    fn render_app_route(&self, app: &CaddyAppRoute, indent: &str) -> String {
+        match &app.target {
+            CaddyAppTarget::Proxy { upstream } => format!(
+                "{indent}route {{\n\
+                 {auth}\
+                 {indent} reverse_proxy {upstream}\n\
+                 {indent}}}\n",
+                auth = self.render_forward_auth(&app.id, indent),
+            ),
+            CaddyAppTarget::Static {
+                root,
+                spa,
+                index,
+                browse,
+                with_auth,
+            } => {
+                let mut out = format!("{indent}route {{\n");
+                if *with_auth {
+                    out.push_str(&self.render_forward_auth(&app.id, indent));
+                }
+                let root_quoted = quote_caddy_token(&root.to_string_lossy());
+                out.push_str(&format!("{indent} root * {root_quoted}\n"));
+                out.push_str(&format!("{indent} encode zstd gzip\n"));
+                if *spa {
+                    out.push_str(&format!("{indent} try_files {{path}} {{path}}/ /{index}\n"));
+                }
+                if index != "index.html" || *browse {
+                    out.push_str(&format!("{indent} file_server {{\n"));
+                    if index != "index.html" {
+                        out.push_str(&format!("{indent}  index {index}\n"));
+                    }
+                    if *browse {
+                        out.push_str(&format!("{indent}  browse\n"));
+                    }
+                    out.push_str(&format!("{indent} }}\n"));
+                } else {
+                    out.push_str(&format!("{indent} file_server\n"));
+                }
+                out.push_str(&format!("{indent}}}\n"));
+                out
+            }
+        }
     }
 
     pub fn render(&self) -> String {
@@ -256,13 +375,13 @@ impl Caddyfile {
                      \x20handle @app_{i} {{\n",
                     hosts = exacts.join(" "),
                 ));
-                content.push_str(&self.render_app_route(&app.id, &app.upstream, "  "));
+                content.push_str(&self.render_app_route(app, "  "));
                 content.push_str(" }\n");
             }
 
             if let Some(app) = app_wild_base {
                 content.push_str(" handle {\n");
-                content.push_str(&self.render_app_route(&app.id, &app.upstream, "  "));
+                content.push_str(&self.render_app_route(app, "  "));
                 content.push_str(" }\n");
             } else {
                 content.push_str(" handle {\n  respond 404\n }\n");
@@ -301,7 +420,7 @@ impl Caddyfile {
                      \x20tls internal\n",
                     port = self.port,
                 ));
-                content.push_str(&self.render_app_route(&app.id, &app.upstream, " "));
+                content.push_str(&self.render_app_route(app, " "));
                 content.push_str("}\n");
             }
         }
@@ -330,7 +449,7 @@ impl Caddyfile {
         let file = dir.join("Caddyfile");
         fs::write(&file, self.render())?;
         let caddy_bin = resolve_caddy_bin();
-        let status = Command::new(&caddy_bin)
+        let output = Command::new(&caddy_bin)
             .args(["reload", "--config"])
             .arg(&file)
             .args(["--address", &admin_addr.to_string()])
@@ -339,11 +458,17 @@ impl Caddyfile {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
-            .status()
+            .output()
             .await
             .map_err(|err| caddy_not_found_err(err, &caddy_bin))?;
-        if !status.success() {
-            return Err(format!("caddy reload failed with {status}").into());
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "caddy reload failed with {}: {}",
+                output.status,
+                stderr.trim()
+            )
+            .into());
         }
         Ok(())
     }
@@ -597,6 +722,44 @@ mod tests {
             parsed["apps"]["pki"]["certificate_authorities"]["local"]["install_trust"],
             false
         );
+    }
+
+    #[test]
+    fn renders_static_and_spa_routes() {
+        let api_addr: SocketAddr = "127.0.0.1:41234".parse().unwrap();
+        let mut caddy = Caddyfile::new(api_addr, "127.0.0.1:41235".into(), "topsecret");
+        caddy.add_static_app_with_domains(
+            "myspa",
+            PathBuf::from("/tmp/my spa/dist"),
+            true,
+            "index.html".into(),
+            false,
+            false,
+            vec![DomainPattern::parse("myspa.ak.localhost").unwrap()],
+        );
+        caddy.add_static_app_with_domains(
+            "docs",
+            PathBuf::from("/tmp/docs"),
+            false,
+            "main.html".into(),
+            true,
+            true,
+            vec![DomainPattern::parse("docs.local").unwrap()],
+        );
+        let rendered = caddy.render();
+
+        assert!(rendered.contains("@app_0 host myspa.ak.localhost"));
+        assert!(rendered.contains("root * \"/tmp/my spa/dist\""));
+        assert!(rendered.contains("encode zstd gzip"));
+        assert!(rendered.contains("try_files {path} {path}/ /index.html"));
+        assert!(rendered.contains("file_server\n"));
+        assert!(!rendered.contains("uri /check/myspa"));
+
+        assert!(rendered.contains("https://docs.local:8443 {"));
+        assert!(rendered.contains("uri /check/docs"));
+        assert!(rendered.contains("root * \"/tmp/docs\""));
+        assert!(rendered.contains("index main.html"));
+        assert!(rendered.contains("browse"));
     }
 
     #[tokio::test]

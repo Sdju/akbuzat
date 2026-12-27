@@ -74,6 +74,12 @@ pub async fn serve_with_options(dir: &Path, options: ServeOptions) -> Result<()>
     let runtime_tag = container::runtime_tag(&dir);
     let (auth_listener, tabs, auth_address, secret) = platform::listeners(&dir).await?;
     let config_path = PathBuf::from("akbuzat.toml");
+    let config_base_dir = config_path
+        .canonicalize()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."));
     let config = Config::load(&config_path)?;
     let domains = config.validate()?;
 
@@ -118,9 +124,13 @@ pub async fn serve_with_options(dir: &Path, options: ServeOptions) -> Result<()>
         let id = app.id.clone();
         let app_domains = domains.apps.get(&id).cloned();
         let endpoint = Endpoint::new_for_app(&app, &dir, i)?;
-        if let (Some(upstream), Some(dom)) = (endpoint.upstream()?, app_domains.as_ref()) {
-            caddy.add_app_with_domains(&id, &upstream, dom.patterns.clone());
-        }
+        let upstream = endpoint.upstream()?;
+        caddy.register_app(
+            &app,
+            upstream.as_deref(),
+            app_domains.as_ref(),
+            &config_base_dir,
+        );
 
         tray_specs.push((id.clone(), app.cwd.clone(), app.tray.clone()));
         let mut instance = Instance::new(app, endpoint, app_domains);

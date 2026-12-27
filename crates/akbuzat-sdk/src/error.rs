@@ -22,6 +22,8 @@ pub mod rpc_code {
     pub const QR_TOO_LARGE: i32 = -32012;
     pub const CONFIG_INVALID: i32 = -32013;
     pub const RELOAD_FAILED: i32 = -32014;
+    pub const NOTIFICATIONS_UNAVAILABLE: i32 = -32015;
+    pub const NOTIFICATION_LIMIT: i32 = -32016;
 }
 
 /// Result alias using [`SdkError`].

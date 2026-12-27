@@ -29,6 +29,8 @@ pub const DUPLICATE_OPERATION: RpcError = (-32011, "duplicate operation");
 pub const QR_TOO_LARGE: RpcError = (-32012, "invitation too large for QR");
 pub const CONFIG_INVALID: RpcError = (-32013, "invalid configuration");
 pub const RELOAD_FAILED: RpcError = (-32014, "reload failed");
+pub const NOTIFICATIONS_UNAVAILABLE: RpcError = (-32015, "notifications unavailable");
+pub const NOTIFICATION_LIMIT: RpcError = (-32016, "notification limit reached");
 
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
@@ -68,6 +70,8 @@ pub const METHODS: &[(&str, &str)] = &[
     ("events.emit", "topic data?"),
     ("events.subscribe", "topic"),
     ("events.unsubscribe", "topic"),
+    ("notifications.show", "id title body? action?"),
+    ("notifications.close", "id"),
     ("shortcuts.list", ""),
     ("shortcuts.register", "id keys"),
     ("shortcuts.unregister", "id"),

@@ -5,6 +5,7 @@ mod autostart;
 mod clients;
 mod dispatch;
 mod events;
+pub(crate) mod notifications;
 mod remote;
 mod remote_proxy;
 mod services;

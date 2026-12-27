@@ -209,6 +209,11 @@ pub enum RpcCommand {
         command: EventsCommand,
     },
 
+    /// Show or close a notification for the calling application.
+    Notifications {
+        #[command(subcommand)]
+        command: NotificationCommand,
+    },
     /// Inspect global shortcuts or manage the calling application's bindings.
     Shortcuts {
         #[command(subcommand)]
@@ -223,6 +228,21 @@ pub enum RpcCommand {
 
     /// Call any JSON-RPC method directly by full name.
     Call(CallArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum NotificationCommand {
+    Show {
+        id: String,
+        title: String,
+        #[arg(long)]
+        body: Option<String>,
+        #[arg(long)]
+        path: Option<String>,
+    },
+    Close {
+        id: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -311,6 +331,23 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Lifecycle { command } => lifecycle::run(command, ctx).await,
         RpcCommand::Services { command } => services::run(command, ctx).await,
         RpcCommand::Events { command } => events::run(command, ctx).await,
+        RpcCommand::Notifications { command } => {
+            use serde_json::json;
+            match command {
+                NotificationCommand::Show {
+                    id,
+                    title,
+                    body,
+                    path,
+                } => {
+                    let action = path.map(|path| json!({"type":"open_url","path":path}));
+                    ctx.call("notifications.show", json!({"id":id,"title":title,"body":body.unwrap_or_default(),"action":action})).await
+                }
+                NotificationCommand::Close { id } => {
+                    ctx.call("notifications.close", json!({"id":id})).await
+                }
+            }
+        }
         RpcCommand::Shortcuts { command } => {
             use serde_json::json;
             match command {

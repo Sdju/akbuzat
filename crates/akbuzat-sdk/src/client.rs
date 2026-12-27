@@ -370,6 +370,16 @@ impl AkbuzatClient {
     }
 
     // -----------------------------------------------------------------------
+    // System notifications
+    pub async fn notifications_show(&self, message: &crate::Notification) -> SdkResult<bool> {
+        self.rpc("notifications.show", json!(message)).await
+    }
+
+    pub async fn notifications_close(&self, id: &str) -> SdkResult<bool> {
+        self.rpc("notifications.close", json!({"id":id})).await
+    }
+
+    // -----------------------------------------------------------------------
     // System Tray
     // -----------------------------------------------------------------------
 

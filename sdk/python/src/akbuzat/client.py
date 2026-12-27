@@ -297,6 +297,20 @@ class _EventsNamespace:
         return Subscription(topic, ws)
 
 
+class _NotificationsNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def show(self, id: str, title: str, *, body: str = "", path: str | None = None) -> bool:
+        params: dict[str, Any] = {"id": id, "title": title, "body": body}
+        if path is not None:
+            params["action"] = {"type": "open_url", "path": path}
+        return self._client.rpc("notifications.show", params)
+
+    def close(self, id: str) -> bool:
+        return self._client.rpc("notifications.close", {"id": id})
+
+
 class _TrayNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -425,6 +439,7 @@ class AkbuzatClient:
         self.lifecycle = _LifecycleNamespace(self)
         self.services = _ServicesNamespace(self)
         self.events = _EventsNamespace(self)
+        self.notifications = _NotificationsNamespace(self)
         self.tray = _TrayNamespace(self)
         self.clients = _ClientsNamespace(self)
 

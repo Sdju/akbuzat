@@ -24,6 +24,8 @@ class RpcErrorCode(IntEnum):
     QR_TOO_LARGE = -32012
     CONFIG_INVALID = -32013
     RELOAD_FAILED = -32014
+    NOTIFICATIONS_UNAVAILABLE = -32015
+    NOTIFICATION_LIMIT = -32016
 
 
 class AkbuzatError(Exception):

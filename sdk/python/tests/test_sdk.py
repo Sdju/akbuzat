@@ -333,7 +333,7 @@ class MockDaemon:
             return ok({"backend": "noop", "available": False, "apps": []})
         if method in ("tray.get", "tray.set"):
             return ok({"app": params.get("app", "myide"), "active": True, "dynamic": True, "backend": "noop", "available": False, "tray": {"title": params.get("title", "My IDE")}})
-        if method == "tray.clear":
+        if method in ("tray.clear", "notifications.show", "notifications.close"):
             return ok(True)
         if method == "clients.list":
             return ok([])
@@ -415,6 +415,8 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.clients.qr("phone")["dataUrl"] == "data:image/png;base64,phone"
         assert client.clients.revoke("phone") is True
 
+        assert client.notifications.show("job", "Done", path="/jobs") is True
+        assert client.notifications.close("job") is True
         tray_state = client.tray.set(
             title="My IDE",
             icon=tray_icon_from_png_bytes(b"\x89PNG"),
@@ -458,6 +460,8 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
 def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
     async def run() -> None:
         async with AsyncAkbuzatClient(api_url=daemon.api_url, token="test-token", app_id="myide") as client:
+            assert await client.notifications.show("job", "Done") is True
+            assert await client.notifications.close("job") is True
             assert await client.apps.list() == ["myide", "postgres"]
             assert await client.services.call("echo.copy", {"async": True}) == {"async": True}
 

@@ -292,6 +292,20 @@ class _AsyncEventsNamespace:
         return AsyncSubscription(topic, ws)
 
 
+class _AsyncNotificationsNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def show(self, id: str, title: str, *, body: str = "", path: str | None = None) -> bool:
+        params: dict[str, Any] = {"id": id, "title": title, "body": body}
+        if path is not None:
+            params["action"] = {"type": "open_url", "path": path}
+        return await self._client.rpc("notifications.show", params)
+
+    async def close(self, id: str) -> bool:
+        return await self._client.rpc("notifications.close", {"id": id})
+
+
 class _AsyncTrayNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -410,6 +424,7 @@ class AsyncAkbuzatClient:
         self.lifecycle = _AsyncLifecycleNamespace(self)
         self.services = _AsyncServicesNamespace(self)
         self.events = _AsyncEventsNamespace(self)
+        self.notifications = _AsyncNotificationsNamespace(self)
         self.tray = _AsyncTrayNamespace(self)
         self.clients = _AsyncClientsNamespace(self)
 

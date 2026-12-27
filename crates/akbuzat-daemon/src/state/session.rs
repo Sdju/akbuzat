@@ -19,6 +19,8 @@ pub type SharedSession = Arc<Mutex<Session>>;
 
 #[derive(Default)]
 pub struct Session {
+    #[cfg(target_os = "linux")]
+    pub(crate) notifications: Option<tokio::sync::mpsc::Sender<crate::api::notifications::Request>>,
     pub(crate) shortcuts: crate::api::shortcuts::Bindings,
     pub token: Option<String>,
     pub permissions: Vec<String>,
@@ -37,6 +39,8 @@ struct Lease {
 impl Session {
     pub fn reset(&mut self) {
         self.shortcuts.reset();
+        #[cfg(target_os = "linux")]
+        self.notifications.take();
         self.token = None;
         self.leases.clear();
         self.calls = 0;

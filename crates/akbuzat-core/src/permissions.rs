@@ -2,6 +2,7 @@
 
 pub const APPS_LIST: &str = "apps.list";
 pub const LIFECYCLE_HOLD: &str = "lifecycle.hold";
+pub const NOTIFICATIONS_SHOW: &str = "notifications.show";
 pub const SHORTCUTS_MANAGE: &str = "shortcuts.manage";
 pub const TRAY_MANAGE: &str = "tray.manage";
 pub const OPERATOR_SOURCE: &str = "@operator";

@@ -357,6 +357,13 @@ export interface TrayListResponse {
   apps: TrayState[]
 }
 
+export interface NotificationSpec {
+  id: string
+  title: string
+  body?: string
+  action?: { type: 'open_url'; path: string }
+}
+
 export interface ShortcutState {
   app: string
   id: string

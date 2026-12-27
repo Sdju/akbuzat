@@ -34,6 +34,7 @@ import type {
   ServiceCallOptions,
   SubscribeOptions,
   Subscription,
+  NotificationSpec,
   ShortcutState,
   ShortcutActionEvent,
   TrayActionEvent,
@@ -289,6 +290,11 @@ export class AkbuzatClient implements Disposable {
       handler: (event: EventMessage<AutostartCompletedEvent>) => void,
       options?: SubscribeOptions
     ) => this.events.subscribe<AutostartCompletedEvent>('autostart.completed', handler, options),
+  }
+
+  readonly notifications = {
+    show: (message: NotificationSpec) => this.rpc<boolean>('notifications.show', { ...message }),
+    close: (id: string) => this.rpc<boolean>('notifications.close', { id }),
   }
 
   readonly shortcuts = {

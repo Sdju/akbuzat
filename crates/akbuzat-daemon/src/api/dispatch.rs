@@ -107,6 +107,9 @@ impl Api {
             "services.cancel" => self.services_cancel(caller, required_string(params, "id")?),
             "services.call" => self.services_call(caller, params).await,
             "events.emit" => self.events_emit(caller, params),
+            "notifications.show" | "notifications.close" => {
+                self.notifications_rpc(caller, method, params).await
+            }
             "shortcuts.list" | "shortcuts.register" | "shortcuts.unregister" => {
                 self.shortcuts_rpc(caller, method, params)
             }

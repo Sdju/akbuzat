@@ -23,6 +23,7 @@ Akbuzat предоставляет три официальных SDK-пакет�
    - `lifecycle.*` (`hold`, `renew`, `release`, `list` + автопродление каждые `ttl / 3` и RAII/context-manager)
    - `services.*` (`list`, `call`, `cancel`, отмена через `AbortSignal` в TS)
    - `events.*` (`emit`, `subscribe`, `unsubscribe`, потоковое чтение по WebSocket)
+   - [Системные уведомления](api.md#системные-уведомления) в Linux. TypeScript — `api.notifications.show({ id, title, body, action })` и `api.notifications.close(id)`. Python (sync и asyncio) — `client.notifications.show(id, title, body=..., path=...)` и `client.notifications.close(id)`. Rust — `client.notifications_show(&message)` с типом `akbuzat_sdk::Notification` и `client.notifications_close(id)`.
    - `tray.*` (`list`, `get`, `set`, `clear`, `onAction` / `subscribe_actions`, хелперы для PNG-иконок и меню)
    - `clients.*` (`list`, `pair`, `revoke`, `qr`)
 3. **Готовые адаптеры для поставщиков сервисов**:

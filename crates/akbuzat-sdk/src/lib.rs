@@ -17,6 +17,7 @@ pub mod lifecycle;
 pub mod service;
 pub mod types;
 
+pub use akbuzat_core::notification::{Notification, NotificationAction};
 pub use client::AkbuzatClient;
 pub use env::{is_running_in_akbuzat, parse_app_endpoint, AkbuzatEnv, AppEndpoint, Credentials};
 pub use error::{rpc_code, SdkError, SdkResult};

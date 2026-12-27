@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+dir=$(mktemp -d)
+trap 'rm -f "$dir/xdg-open" "$dir/url"; rmdir "$dir"' EXIT
+cat > "$dir/xdg-open" <<'SH'
+#!/bin/sh
+printf '%s\n' "$1" >> "$AKBUZAT_TEST_URL"
+SH
+chmod +x "$dir/xdg-open"
+export PATH="$dir:${CARGO_TARGET_DIR:-$PWD/target}/debug:$PATH"
+export AKBUZAT_TEST_URL="$dir/url"
+dbus-run-session -- cargo test --locked -p akbuzat-daemon --lib notifications_dbus -- --ignored

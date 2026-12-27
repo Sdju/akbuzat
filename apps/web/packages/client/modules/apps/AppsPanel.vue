@@ -11,6 +11,9 @@ import {
   fetchAutostartStatus,
   holdAppLease,
   listAppsWithStatus,
+  listPermissions,
+  savePermissions,
+  type AppPermissions,
   releaseAppLease,
   reloadConfig,
   removeApp,
@@ -32,6 +35,28 @@ import { AppIcon } from "../ui/icons/index.ts";
 import AddAppForm from "./AddAppForm.vue";
 import AppCard from "./AppCard.vue";
 
+const permissions = ref<AppPermissions[]>([]);
+const permissionsError = ref("");
+async function refreshPermissions() {
+  try {
+    permissions.value = await listPermissions();
+    permissionsError.value = "";
+  } catch {
+    permissions.value = [];
+    permissionsError.value =
+      "Не удалось проверить разрешения. Проверьте системное хранилище и grants.json.";
+  }
+}
+const removed = computed(() => permissions.value.filter((row) => !row.launch));
+async function revokeRemoved(row: AppPermissions) {
+  if (!window.confirm(`Отозвать все права удалённого приложения «${row.id}»?`)) return;
+  try {
+    await savePermissions(row, []);
+    await refreshPermissions();
+  } catch (err) {
+    error.value = formatErr(err);
+  }
+}
 const apps = ref<AppStatus[]>([]);
 const autostartStatus = ref<AutostartStatus | null>(null);
 const loading = ref(true);
@@ -69,6 +94,8 @@ async function refresh(silent = false) {
       listAppsWithStatus(),
       fetchAutostartStatus().catch(() => null),
     ]);
+    if (!silent || list.map((a) => a.id).join() !== apps.value.map((a) => a.id).join())
+      await refreshPermissions();
     apps.value = list;
     autostartStatus.value = boot;
     error.value = "";
@@ -120,6 +147,7 @@ async function handleReload() {
   notice.value = "";
   try {
     const res = await reloadConfig();
+    await refreshPermissions();
     notice.value = `Конфиг перезагружен (+${res.added.length}, ~${res.updated.length}, -${res.removed.length}).`;
     await refresh(true);
   } catch (err) {
@@ -247,8 +275,8 @@ onBeforeUnmount(() => {
       <div>
         <UiHeading as="h1" size="lg">Приложения и контейнеры</UiHeading>
         <UiHint>
-          Процессы, Docker/Podman-контейнеры и Compose-стеки из <code>akbuzat.toml</code>,
-          живые логи и динамическое управление без перезапуска демона.
+          Процессы, Docker/Podman-контейнеры и Compose-стеки из <code>akbuzat.toml</code>, живые
+          логи и динамическое управление без перезапуска демона.
         </UiHint>
       </div>
       <UiInline :gap="2" wrap>
@@ -314,6 +342,15 @@ onBeforeUnmount(() => {
     </UiMessage>
     <UiMessage v-if="notice" tone="info">{{ notice }}</UiMessage>
     <UiMessage v-if="error" tone="danger">{{ error }}</UiMessage>
+    <UiMessage v-if="permissionsError" tone="warning">{{ permissionsError }}</UiMessage>
+    <UiCard v-for="row in removed" :key="row.id" tone="warning">
+      <UiInline justify="between" wrap>
+        <span
+          >Приложение «{{ row.id }}» удалено. Сохранены права {{ row.approved.join(", ") }}.</span
+        >
+        <UiButton size="sm" tone="danger" @click="revokeRemoved(row)">Отозвать все</UiButton>
+      </UiInline>
+    </UiCard>
     <UiSpinner v-if="loading" label="Загрузка приложений…" />
 
     <UiCard v-else-if="!apps.length">
@@ -328,6 +365,9 @@ onBeforeUnmount(() => {
         v-for="app in apps"
         :key="app.id"
         :app="app"
+        :permissions="permissions.find((row) => row.id === app.id)"
+        :targets="apps.map((a) => a.id)"
+        @permissions-refresh="refresh()"
         :busy-id="busyId"
         @start="handleStart"
         @stop="handleStop"

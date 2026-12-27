@@ -2,7 +2,6 @@
 
 use akbuzat_core::{rpc::request_envelope, Result};
 use futures_util::{SinkExt, StreamExt};
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{path::PathBuf, time::Duration};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -15,7 +14,6 @@ pub(crate) struct RuntimeConfig {
     pub(crate) token: Option<String>,
 }
 
-#[derive(Deserialize)]
 pub(crate) struct OperatorClient {
     url: String,
     token: String,
@@ -38,9 +36,11 @@ impl OperatorClient {
             .runtime
             .as_ref()
             .ok_or("set AKBUZAT_RUNTIME or pass --runtime to the daemon directory")?;
-        Ok(serde_json::from_slice(&std::fs::read(
-            dir.join("client.json"),
-        )?)?)
+        let credentials = akbuzat_credentials::Operator::load(dir)?;
+        Ok(Self {
+            url: credentials.url,
+            token: credentials.token,
+        })
     }
 
     pub(crate) async fn call(&self, method: &str, params: Value) -> Result<Value> {

@@ -264,7 +264,7 @@ server.listen(port, '127.0.0.1');
         HashSet::new(),
         Some(control),
         &tmp_dir,
-        "http://127.0.0.1:0/api/v1/rpc",
+        akbuzat_core::crypto::token().unwrap(),
     )
     .unwrap();
 

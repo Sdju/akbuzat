@@ -278,3 +278,29 @@ export function subscribeOperatorEvents(
     },
   };
 }
+
+export interface AppPermissions {
+  id: string;
+  revision: string;
+  requested: string[];
+  approved: string[];
+  effective: string[];
+  launchChanged: boolean;
+  changedFields: string[];
+  launch: Record<string, unknown> | null;
+}
+
+export function listPermissions() {
+  return callOperatorRpc<AppPermissions[]>("permissions.list");
+}
+
+export function savePermissions(row: AppPermissions, selected: string[], confirmAdmin?: string) {
+  const { id, revision } = row;
+  if (!selected.length) return callOperatorRpc("permissions.revoke", { id, revision });
+  return callOperatorRpc("permissions.grant", {
+    id,
+    revision,
+    permissions: selected,
+    confirmAdmin,
+  });
+}

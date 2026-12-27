@@ -18,12 +18,9 @@ use crate::{
     state::session::SharedSession,
     tray::TrayManager,
 };
-use akbuzat_core::{
-    crypto::{ct_eq, token},
-    Result,
-};
+use akbuzat_core::{crypto::ct_eq, Result};
 use akbuzat_tunnel::GrantStore;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
     net::SocketAddr,
@@ -59,10 +56,20 @@ impl Caller<'_> {
 
     pub(crate) fn admin(&self) -> bool {
         matches!(self.principal, Principal::Operator)
+            || (self.app().is_some() && self.permissions.iter().any(|p| p == "admin"))
     }
 
     pub(crate) fn remote(&self) -> bool {
         matches!(self.principal, Principal::Remote)
+    }
+
+    // Only local apps can use wildcards across IDs. Hub grants remain exact.
+    pub(crate) fn allows_target(&self, method: &str, id: &str) -> bool {
+        self.admin()
+            || self.permissions.iter().any(|scope| {
+                let target = scope.strip_prefix(method).and_then(|s| s.strip_prefix('.'));
+                target == Some(id) || (self.app().is_some() && target == Some("*"))
+            })
     }
 
     pub(crate) fn allows(&self, key: &str) -> bool {
@@ -197,7 +204,7 @@ pub fn router(
     allowed_ui_hosts: HashSet<String>,
     control: Option<Arc<RuntimeControl>>,
     dir: &Path,
-    url: &str,
+    admin: String,
 ) -> Result<RouterBundle> {
     {
         let map = reg.read().unwrap();
@@ -205,11 +212,6 @@ pub fn router(
             svc.validate(name, |app| map.contains_key(app))?;
         }
     }
-    let admin = token()?;
-    std::fs::write(
-        dir.join("client.json"),
-        serde_json::to_vec(&json!({"url": url, "token": admin}))?,
-    )?;
     let events = broadcast::channel(256).0;
     let hub_config = control
         .as_ref()

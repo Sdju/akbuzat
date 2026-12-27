@@ -11,7 +11,7 @@ Akbuzat предоставляет три официальных SDK-пакет�
 ## Ключевые возможности всех пакетов
 
 1. **Автоопределение окружения и гибридный режим**:
-   - Автоматически читают `AKBUZAT_API` + `AKBUZAT_TOKEN` внутри управляемого приложения или `AKBUZAT_RUNTIME/client.json` в режиме оператора.
+   - Автоматически читают `AKBUZAT_API` + `AKBUZAT_TOKEN` внутри управляемого приложения или используют системное хранилище для `AKBUZAT_RUNTIME` в режиме оператора. В Python и TypeScript для этого требуется доверенный исполняемый файл `akbuzat` в `PATH`. Rust обращается к хранилищу напрямую.
    - `connectOptional()` (TS) / `connect_optional()` (Python) / `AkbuzatClient::try_from_env()` (Rust) возвращают `null`/`None`, если проект запущен автономно вне Akbuzat — код приложения работает одинаково в обоих режимах.
    - Разбор `{port}` / `{socket}` из аргументов командной строки и `AKBUZAT_PORT` через `parseAppEndpoint` / `parse_app_endpoint`.
 2. **Полное покрытие API v1 (33 метода)**:
@@ -93,6 +93,6 @@ methods = ["search"]
 
 ### 4. Минимальные права и безопасность
 
-- Выдавайте приложению в `akbuzat.toml` только необходимые разрешения в `permissions` (например, `["lifecycle.hold", "tray.manage", "services.echo.copy"]`).
-- Никогда не передавайте `AKBUZAT_TOKEN`, `AKBUZAT_SERVICE_TOKEN` и содержимое `client.json` в браузерный код или публичные логи.
+- Запрашивайте в `permissions` только необходимые права и подтверждайте их командой `akbuzat permissions approve <id>` (например, `["lifecycle.hold", "tray.manage", "services.echo.copy"]`).
+- Никогда не передавайте `AKBUZAT_TOKEN`, `AKBUZAT_SERVICE_TOKEN` и вывод `akbuzat operator-token` в браузерный код или публичные логи.
 - Для показа QR привязки Hub запрашивайте `clients.qr(id)` на сервере и отдавайте пользователю с заголовком `Cache-Control: no-store`.

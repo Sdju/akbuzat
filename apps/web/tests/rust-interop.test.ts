@@ -93,7 +93,12 @@ describe.skipIf(!canRunLive)("Rust Akbuzat UI module + Hub E2EE Noise KK interop
       }
       expect(existsSync(clientJson)).toBe(true);
 
-      const { url, token } = JSON.parse(readFileSync(clientJson, "utf8")) as {
+      expect(JSON.parse(readFileSync(clientJson, "utf8")).token).toBeUndefined();
+      const { url, token } = JSON.parse(
+        execFileSync(akbuzatBin, ["--runtime", runtime, "operator-token", "--json"], {
+          encoding: "utf8",
+        }),
+      ) as {
         url: string;
         token: string;
       };

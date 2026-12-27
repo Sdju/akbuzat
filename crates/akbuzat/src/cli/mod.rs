@@ -8,6 +8,7 @@ mod daemon;
 mod events;
 mod lifecycle;
 mod meta;
+mod permissions;
 mod remote;
 mod services;
 mod tray;
@@ -90,6 +91,13 @@ pub struct Cli {
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Review and manage local application approvals.
+    Permissions {
+        #[command(subcommand)]
+        action: permissions::Action,
+    },
+    /// Print the local operator token for web login (sensitive output).
+    OperatorToken,
     /// Run the local Akbuzat daemon in the foreground.
     Serve {
         /// Runtime directory for daemon state, sockets, and certificates.
@@ -219,6 +227,26 @@ pub async fn execute(cli: Cli) -> Result<()> {
     };
 
     match cli.command {
+        Command::Permissions { .. } | Command::OperatorToken
+            if config.token.is_some()
+                || config.api.is_some()
+                || std::env::var_os("AKBUZAT_APP_ID").is_some() =>
+        {
+            Err("use an operator terminal without app credentials".into())
+        }
+        Command::Permissions { action } => {
+            permissions::run(&resolve_runtime_dir(None, config.runtime)?, action).await
+        }
+        Command::OperatorToken => {
+            let credentials =
+                akbuzat_credentials::Operator::load(&resolve_runtime_dir(None, config.runtime)?)?;
+            if cli.json {
+                println!("{}", serde_json::to_string(&credentials)?);
+            } else {
+                println!("{}", credentials.token);
+            }
+            Ok(())
+        }
         Command::Serve {
             directory,
             no_autostart,

@@ -44,8 +44,9 @@ const navItems = [
 ];
 
 const tokenCommand = computed(() => {
-  const dir = session.value?.runtimeDir || "$AKBUZAT_RUNTIME";
-  return `cat "${dir}/client.json"`;
+  const dir = session.value?.runtimeDir;
+  if (!dir || /['\r\n]/.test(dir)) return "akbuzat operator-token";
+  return `akbuzat --runtime '${dir}' operator-token`;
 });
 
 async function refreshSession() {
@@ -195,9 +196,8 @@ onBeforeUnmount(() => {
               <UiHeading as="h1" size="lg">Вход оператора</UiHeading>
             </UiInline>
             <UiHint>
-              Скопируйте поле <code>token</code> из локального файла
-              <code>{{ session.runtimeDir || "$AKBUZAT_RUNTIME" }}/client.json</code>. Сессия
-              сохранится в защищённой <code>HttpOnly</code> cookie.
+              Выполните команду в терминале и вставьте полученный токен. Сессия сохранится в
+              защищённой <code>HttpOnly</code> cookie.
             </UiHint>
 
             <div class="cmd-box">
@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
                     :type="showToken ? 'text' : 'password'"
                     mono
                     autocomplete="current-password"
-                    placeholder="64 hex-символа из client.json"
+                    placeholder="Токен оператора"
                   />
                   <UiButton
                     shape="icon"

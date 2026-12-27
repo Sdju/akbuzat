@@ -1,0 +1,55 @@
+#!/bin/bash
+# Requires a working desktop keyring, script(1), and the local Caddy binary.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export PATH="$PWD/target/debug:$PWD/target/usr/bin:$PATH"
+export AKBUZAT_RUNTIME=$(mktemp -d /tmp/ak-grants.XXXXXXXX)
+export AKBUZAT_NO_TRAY=1
+export PYTHONPATH="$PWD/sdk/python/src"
+export SDK_PATH="$PWD/sdk/ts/src/env.ts"
+cp akbuzat.toml "$AKBUZAT_RUNTIME/"
+cp -r examples "$AKBUZAT_RUNTIME/"
+cd "$AKBUZAT_RUNTIME"
+akbuzat serve . >server.log 2>&1 &
+server=$!
+cleanup() {
+    kill -TERM "$server" 2>/dev/null || true
+    wait "$server" || true
+    if [[ -e grants.json ]]; then
+        if [[ -e original ]]; then cp original grants.json; fi
+        akbuzat permissions revoke myide
+    fi
+}
+trap cleanup EXIT
+for i in {1..100}; do
+    if [[ -s client.json ]] && akbuzat apps list >/dev/null 2>&1; then break; fi
+    sleep 0.1
+done
+python3 -c 'import json; assert "token" not in json.load(open("client.json"))'
+python3 -c 'from akbuzat import AkbuzatClient; assert AkbuzatClient().apps.list() == ["myide"]'
+node --experimental-strip-types --input-type=module -e '
+const {resolveCredentials} = await import(process.env.SDK_PATH)
+if (!resolveCredentials({}).token) throw Error("missing credentials")'
+identity() {
+    akbuzat services call demo.identity | python3 -c 'import sys,json; r=json.load(sys.stdin); assert r["permissions"]==sys.argv[1:] and not r["admin"],r' "$@"
+}
+identity
+printf 'myide\n' | script -qec 'akbuzat permissions approve myide' /dev/null
+identity lifecycle.hold services.echo.copy events.emit.demo.done
+sed -i 's/permissions = \[/permissions = ["admin", /' akbuzat.toml
+akbuzat call config.reload >/dev/null
+identity lifecycle.hold services.echo.copy events.emit.demo.done
+cp grants.json original
+sed -i 's/lifecycle.hold/admin/' grants.json
+akbuzat call config.reload >/dev/null
+identity
+cp original grants.json
+akbuzat call config.reload >/dev/null
+identity lifecycle.hold services.echo.copy events.emit.demo.done
+akbuzat permissions revoke myide
+identity
+cp original grants.json
+akbuzat apps stop myide >/dev/null
+identity
+mv grants.json replay
+echo 'Approval, tamper rejection, revocation, and replay rejection OK'

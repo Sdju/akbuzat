@@ -1,0 +1,12 @@
+[package]
+name = "akbuzat-credentials"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+akbuzat-core.workspace = true
+keyring = { version = "3.6.3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+ring = "0.17"
+serde.workspace = true
+serde_json.workspace = true

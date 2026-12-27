@@ -1,6 +1,7 @@
 //! Akbuzat daemon: process/container supervisor, Caddy reverse-proxy orchestrator, RPC API, and Web UI server.
 
 pub mod api;
+pub mod approvals;
 pub mod config;
 pub mod control;
 pub mod platform;
@@ -134,6 +135,7 @@ pub async fn serve_with_options(dir: &Path, options: ServeOptions) -> Result<()>
 
         tray_specs.push((id.clone(), app.cwd.clone(), app.tray.clone()));
         let mut instance = Instance::new(app, endpoint, app_domains);
+        instance.runtime_dir = Some(dir.clone());
         instance.api_url = url.clone();
         instance.container_api_bridge_port = bridge_port;
         instance.runtime_tag = runtime_tag.clone();
@@ -163,6 +165,11 @@ pub async fn serve_with_options(dir: &Path, options: ServeOptions) -> Result<()>
     });
 
     let reg = new_registry(apps);
+    let operator = akbuzat_credentials::Operator {
+        url: url.clone(),
+        token: akbuzat_core::crypto::token()?,
+    };
+    let _published = operator.publish(&dir)?;
     let bundle = api::router(
         reg.clone(),
         sessions,
@@ -172,7 +179,7 @@ pub async fn serve_with_options(dir: &Path, options: ServeOptions) -> Result<()>
         domains.allowed_ui_hosts(),
         Some(control),
         &dir,
-        &url,
+        operator.token,
     )?;
 
     // Attach tray manager and live event bus (for log streaming & lifecycle events) to all initial instances.

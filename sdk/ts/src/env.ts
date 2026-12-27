@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { AkbuzatConfigError } from './errors.ts'
@@ -101,11 +102,20 @@ export function resolveCredentials(options: AkbuzatClientOptions = {}): Resolved
         { cause }
       )
     }
-    let parsed: { url?: unknown; token?: unknown }
+    let parsed: { url?: unknown; token?: unknown; keyring?: boolean }
     try {
       parsed = JSON.parse(raw) as { url?: unknown; token?: unknown }
     } catch (cause) {
       throw new AkbuzatConfigError(`Invalid JSON in ${clientJsonPath}`, { cause })
+    }
+    if (parsed.keyring === true) {
+      try {
+        parsed = JSON.parse(execFileSync('akbuzat', ['--runtime', runtimeDir, 'operator-token', '--json'], {
+          encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+        }))
+      } catch {
+        throw new AkbuzatConfigError('Cannot read OS credentials via akbuzat CLI')
+      }
     }
     if (typeof parsed.url !== 'string' || !parsed.url || typeof parsed.token !== 'string' || !parsed.token) {
       throw new AkbuzatConfigError(`Missing url or token in ${clientJsonPath}`)

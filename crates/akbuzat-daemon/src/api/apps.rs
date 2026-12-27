@@ -10,7 +10,7 @@ use crate::{
 };
 use akbuzat_core::{
     crypto::ct_eq,
-    permissions::{app_get_scope, app_method_scope, app_proxy_scope, APPS_LIST, LIFECYCLE_HOLD},
+    permissions::{app_get_scope, app_proxy_scope, APPS_LIST, LIFECYCLE_HOLD},
     rpc::{
         required_string, Reply, CONFIG_INVALID, INTERNAL_ERROR, INVALID_PARAMS, PERMISSION_DENIED,
         RELOAD_FAILED, START_FAILED, UNKNOWN_APP,
@@ -46,13 +46,14 @@ impl Api {
         params: &Value,
     ) -> Reply {
         let id = required_string(params, "id")?;
-        if caller.remote() {
-            let allowed = caller.allows(&app_method_scope(method, id))
-                || (method == "apps.get" && caller.allows(&app_proxy_scope(id)));
-            if !allowed {
-                return Err(PERMISSION_DENIED);
-            }
-        } else if !(caller.admin() || (method == "apps.get" && caller.app() == Some(id))) {
+        let proxyable = caller.remote() && caller.allows(&app_proxy_scope(id));
+        let can_get = caller.app() == Some(id) || caller.allows_target("apps.get", id);
+        let allowed = match method {
+            "apps.get" => can_get || proxyable,
+            "apps.start" | "apps.stop" => caller.allows_target(method, id),
+            _ => false,
+        };
+        if !allowed {
             return Err(PERMISSION_DENIED);
         }
         let instance = self
@@ -84,10 +85,9 @@ impl Api {
         if method == "apps.stop" {
             app.stop().await;
         }
-        if caller.remote() {
-            let proxyable = caller.allows(&app_proxy_scope(id))
-                && app.app.resolved_transport() != Transport::None;
-            return if proxyable {
+        // Starting or stopping an app alone does not disclose its configuration.
+        if caller.remote() || !can_get {
+            return if proxyable && app.app.resolved_transport() != Transport::None {
                 Ok(json!({"id": id, "running": app.running(), "proxyable": true}))
             } else {
                 Ok(json!({"id": id, "running": app.running()}))
@@ -137,10 +137,10 @@ impl Api {
     }
 
     pub(crate) async fn apps_logs(&self, caller: &Caller<'_>, params: &Value) -> Reply {
-        if !caller.admin() {
+        let id = required_string(params, "id")?;
+        if !caller.allows_target("apps.logs", id) {
             return Err(PERMISSION_DENIED);
         }
-        let id = required_string(params, "id")?;
         let tail = match params.get("tail") {
             None => 200usize,
             Some(v) => v.as_u64().ok_or(INVALID_PARAMS)?.min(2000) as usize,
@@ -184,6 +184,7 @@ impl Api {
             .map_err(|_| CONFIG_INVALID)?;
 
         let mut instance = Instance::new(app_cfg.clone(), endpoint, app_domains);
+        instance.runtime_dir = Some(control.runtime_dir.clone());
         instance.api_url = control.api_url.clone();
         instance.container_api_bridge_port = control.container_api_bridge_port;
         instance.runtime_tag = control.runtime_tag.clone();
@@ -223,11 +224,11 @@ impl Api {
     }
 
     pub(crate) async fn apps_remove(&self, caller: &Caller<'_>, params: &Value) -> Reply {
-        if !caller.admin() {
+        let id = required_string(params, "id")?;
+        if !caller.allows_target("apps.remove", id) {
             return Err(PERMISSION_DENIED);
         }
         let control = self.control.as_ref().ok_or(INTERNAL_ERROR)?;
-        let id = required_string(params, "id")?;
         let persist = params
             .get("persist")
             .and_then(Value::as_bool)
@@ -270,13 +271,17 @@ impl Api {
     }
 
     pub(crate) async fn config_reload(&self, caller: &Caller<'_>) -> Reply {
-        if !caller.admin() {
+        if !caller.allows("config.reload") {
             return Err(PERMISSION_DENIED);
         }
         let control = self.control.as_ref().ok_or(INTERNAL_ERROR)?;
         let next_config = Config::load(&control.config_path).map_err(|_| CONFIG_INVALID)?;
         let next_domains = next_config.validate().map_err(|_| CONFIG_INVALID)?;
 
+        let dir = control.runtime_dir.clone();
+        let approvals = tokio::task::spawn_blocking(move || crate::approvals::read(&dir))
+            .await
+            .map_err(|_| INTERNAL_ERROR)?;
         let old_ids: Vec<String> = self.reg.read().unwrap().keys().cloned().collect();
         let new_ids: std::collections::HashSet<&str> =
             next_config.apps.iter().map(|a| a.id.as_str()).collect();
@@ -304,7 +309,15 @@ impl Api {
             if let Some(inst) = existing {
                 let changed = {
                     let guard = inst.lock().await;
-                    serde_json::to_value(&guard.app).ok() != serde_json::to_value(app_cfg).ok()
+                    let permissions_changed = {
+                        let session = guard.session.lock().unwrap();
+                        session.token.is_some()
+                            && session.permissions
+                                != crate::approvals::effective(&approvals, app_cfg)
+                    };
+                    permissions_changed
+                        || serde_json::to_value(&guard.app).ok()
+                            != serde_json::to_value(app_cfg).ok()
                         || guard.domains.as_ref().map(|d| d.pattern_strings())
                             != app_domains.as_ref().map(|d| d.pattern_strings())
                 };
@@ -321,6 +334,7 @@ impl Api {
                 Endpoint::new_for_app(app_cfg, &control.runtime_dir, control.next_index())
                     .map_err(|_| CONFIG_INVALID)?;
             let mut instance = Instance::new(app_cfg.clone(), endpoint, app_domains);
+            instance.runtime_dir = Some(control.runtime_dir.clone());
             instance.api_url = control.api_url.clone();
             instance.container_api_bridge_port = control.container_api_bridge_port;
             instance.runtime_tag = control.runtime_tag.clone();
@@ -374,7 +388,9 @@ impl Api {
         } else {
             caller.app().ok_or(INVALID_PARAMS)?
         };
-        if !caller.admin() && (caller.app() != Some(id) || !caller.allows(LIFECYCLE_HOLD)) {
+        let delegated =
+            caller.admin() || (method == "lifecycle.list" && caller.allows_target(method, id));
+        if !delegated && (caller.app() != Some(id) || !caller.allows(LIFECYCLE_HOLD)) {
             return Err(PERMISSION_DENIED);
         }
         let session = self
@@ -385,7 +401,7 @@ impl Api {
             .cloned()
             .ok_or(UNKNOWN_APP)?;
         let mut session = session.lock().unwrap();
-        if !caller.admin()
+        if !delegated
             && !session
                 .token
                 .as_deref()

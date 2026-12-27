@@ -62,7 +62,7 @@ akbuzat clients qr phone --json
 ```
 
 Выдайте локальному приложению точечное разрешение `clients.qr.phone`
-в массиве `permissions` в `akbuzat.toml`. На сервере приложения используйте
+в массиве `permissions` в `akbuzat.toml` и подтвердите через `akbuzat permissions approve <id-приложения>`. На сервере приложения используйте
 TypeScript SDK.
 
 ```ts

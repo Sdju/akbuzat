@@ -12,14 +12,14 @@ use serde_json::{json, Value};
 
 impl Api {
     pub(crate) async fn autostart_status(&self, caller: &Caller<'_>) -> Reply {
-        if !caller.admin() {
+        if !caller.allows("autostart.status") {
             return Err(PERMISSION_DENIED);
         }
         Ok(self.autostart.status_json(&self.reg).await)
     }
 
     pub(crate) async fn autostart_run(&self, caller: &Caller<'_>, params: &Value) -> Reply {
-        if !caller.admin() {
+        if !caller.allows("autostart.run") {
             return Err(PERMISSION_DENIED);
         }
         let force = match params.get("force") {
@@ -34,11 +34,11 @@ impl Api {
     }
 
     pub(crate) async fn autostart_set(&self, caller: &Caller<'_>, params: &Value) -> Reply {
-        if !caller.admin() {
+        let id = required_string(params, "id")?;
+        if !caller.allows_target("autostart.set", id) {
             return Err(PERMISSION_DENIED);
         }
         let control = self.control.as_ref().ok_or(INTERNAL_ERROR)?;
-        let id = required_string(params, "id")?;
         let persist = match params.get("persist") {
             None => true,
             Some(v) => v.as_bool().ok_or(INVALID_PARAMS)?,
@@ -169,10 +169,8 @@ mod tests {
         time::{sleep, Duration},
     };
 
-    #[tokio::test]
-    async fn autostart_set_run_and_status_roundtrip() {
-        let dir =
-            std::env::temp_dir().join(format!("ak-autostart-api-test-{}", std::process::id()));
+    async fn worker_api(name: &str) -> (Api, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("ak-{name}-api-test-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let cfg_path = dir.join("akbuzat.toml");
 
@@ -228,6 +226,50 @@ mod tests {
             ephemeral_proxies: Default::default(),
         };
 
+        (api, dir)
+    }
+
+    #[tokio::test]
+    async fn reload_rejects_unsigned_requests_and_revokes_previous_token() {
+        let (api, dir) = worker_api("permissions").await;
+        let path = dir.join("akbuzat.toml");
+        let mut config = Config::load(&path).unwrap();
+        let operator = api.identify("op-token").unwrap();
+        for (token, permissions) in [("first", vec!["admin".to_string()]), ("second", vec![])] {
+            config.apps[0].permissions = permissions.clone();
+            config.save(&path).unwrap();
+            let result = api
+                .dispatch(&operator, "config.reload", &json!({}))
+                .await
+                .unwrap();
+            assert_eq!(result["updated"], json!(["worker"]));
+            assert!(api.identify("first").is_none());
+            let session = api.sessions.read().unwrap()["worker"].clone();
+            session.lock().unwrap().token = Some(token.into());
+            let caller = api.identify(token).unwrap();
+            assert!(!caller.admin());
+            assert!(caller.permissions.is_empty());
+        }
+
+        let manager = crate::api::Caller {
+            principal: crate::api::Principal::App("manager".into()),
+            token: "manager-token",
+            permissions: vec!["apps.stop.worker".into()],
+        };
+        let status = api
+            .dispatch(&manager, "apps.stop", &json!({"id":"worker"}))
+            .await
+            .unwrap();
+        assert_eq!(status, json!({"id":"worker","running":false}));
+        assert!(api.identify("second").is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn autostart_set_run_and_status_roundtrip() {
+        let (api, dir) = worker_api("autostart").await;
+        let cfg_path = dir.join("akbuzat.toml");
+        let inst = api.reg.read().unwrap()["worker"].clone();
         let caller = api.identify("op-token").unwrap();
 
         let updated = api

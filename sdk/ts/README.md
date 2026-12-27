@@ -4,12 +4,12 @@
 
 - **Ноль внешних зависимостей** (работает на встроенных API Node.js 22+, Bun, Deno).
 - **Полное покрытие API v1** (все 33 метода JSON-RPC 2.0 со строгой типизацией).
-- **Автоопределение окружения**: работает как внутри приложения (`AKBUZAT_API`/`AKBUZAT_TOKEN`), так и в режиме оператора (`AKBUZAT_RUNTIME/client.json`) или автономно (`connectOptional()`).
+- **Автоопределение окружения**: работает как внутри приложения (`AKBUZAT_API`/`AKBUZAT_TOKEN`), так и в режиме оператора (системное хранилище, `AKBUZAT_RUNTIME` и CLI `akbuzat` в `PATH`) или автономно (`connectOptional()`).
 - **Мультиплексированный WebSocket** для событий с автоматическим переподключением и `for await` стримингом.
 - **Умные удержания (leases)**: автопродление каждые `ttl / 3`, `AbortSignal`, `withHold()` и `await using`.
 - **Помощники для сервисов**: готовые обработчики HTTP-сервисов (`node:http` и Web Fetch `Request`/`Response`) с constant-time проверкой `AKBUZAT_SERVICE_TOKEN`, а также `runStdioService()` и `parseAppEndpoint()`.
 
-> **Безопасность:** SDK предназначен только для серверного кода (backend/CLI). Никогда не передавайте `AKBUZAT_TOKEN`, `AKBUZAT_SERVICE_TOKEN` или `client.json` в браузер.
+> **Безопасность:** SDK предназначен только для серверного кода (backend/CLI). Никогда не передавайте `AKBUZAT_TOKEN`, `AKBUZAT_SERVICE_TOKEN` или вывод `akbuzat operator-token` в браузер.
 
 ## Установка и сборка
 
@@ -143,7 +143,7 @@ await runStdioService({
 ```ts
 import { AkbuzatClient } from '@akbuzat/sdk'
 
-// Читает $AKBUZAT_RUNTIME/client.json или указанный каталог
+// Получает токен через локальный CLI для указанного runtime
 const op = AkbuzatClient.fromRuntimeDir('/path/to/runtime')
 const apps = await op.apps.list()
 await op.apps.add({

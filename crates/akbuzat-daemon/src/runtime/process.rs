@@ -56,6 +56,7 @@ pub struct Instance {
     pub api_url: String,
     pub container_api_bridge_port: Option<u16>,
     pub runtime_tag: String,
+    pub runtime_dir: Option<std::path::PathBuf>,
     pub endpoint_for_service: Option<String>,
     pub service_token: String,
     held: bool,
@@ -80,7 +81,7 @@ pub struct Instance {
 impl Instance {
     pub fn new(app: AppConfig, endpoint: Endpoint, domains: Option<AppDomains>) -> Self {
         let session = SharedSession::default();
-        session.lock().unwrap().permissions = app.permissions.clone();
+
         let endpoint_for_service = endpoint.http_base_url();
         Self {
             domains,
@@ -91,6 +92,7 @@ impl Instance {
             api_url: String::new(),
             container_api_bridge_port: None,
             runtime_tag: "local".to_owned(),
+            runtime_dir: None,
             endpoint_for_service,
             service_token: String::new(),
             held: false,
@@ -372,6 +374,21 @@ impl Instance {
             return Err("startup cooldown".into());
         }
         self.endpoint.prepare()?;
+        if !self.app.permissions.is_empty() {
+            let dir = self
+                .runtime_dir
+                .clone()
+                .ok_or("missing approval directory")?;
+            let grants = tokio::task::spawn_blocking(move || crate::approvals::read(&dir)).await?;
+            let permissions = crate::approvals::effective(&grants, &self.app);
+            if permissions.len() != self.app.permissions.len() {
+                eprintln!(
+                    "{}: some requested permissions are not approved",
+                    self.app.id
+                );
+            }
+            self.session.lock().unwrap().permissions = permissions;
+        }
         let credential = token()?;
         self.service_token = token()?;
 

@@ -5,9 +5,10 @@ import {createInterface} from 'node:readline'
 import {setTimeout as wait} from 'node:timers/promises'
 
 const dir = process.env.AKBUZAT_RUNTIME
-const {url,token} = JSON.parse(readFileSync(dir+'/client.json'))
+assert.equal(JSON.parse(readFileSync(dir+'/client.json')).token,undefined)
 const bin = 'target/debug/akbuzat'
 const cli = (...args)=>JSON.parse(execFileSync(bin,args,{encoding:'utf8',timeout:5000}))
+const {url,token}=cli('operator-token','--json')
 const request = (method, params={})=>JSON.stringify({jsonrpc:'2.0',id:42,method,params})
 const post = (body,auth=token)=>fetch(url,{method:'POST',body,headers:{authorization:'Bearer '+auth}})
 assert.equal((await post(request('apps.list'),'bad')).status,401)

@@ -4,7 +4,6 @@ use crate::api::{Api, Caller};
 use akbuzat_core::{
     id::valid_id,
     peer::Grant,
-    permissions::client_qr_scope,
     qr::qr_data_url,
     rpc::{
         required_string, Reply, INTERNAL_ERROR, INVALID_PARAMS, PERMISSION_DENIED, UNKNOWN_CLIENT,
@@ -14,7 +13,7 @@ use serde_json::{json, Value};
 
 impl Api {
     pub(crate) async fn clients_list(&self, caller: &Caller<'_>) -> Reply {
-        if !caller.admin() {
+        if !caller.allows("clients.list") {
             return Err(PERMISSION_DENIED);
         }
         let store = self.grants.clone();
@@ -38,7 +37,7 @@ impl Api {
     }
 
     pub(crate) fn hub_config(&self, caller: &Caller<'_>) -> Reply {
-        if !caller.admin() {
+        if !caller.allows("hub.config") {
             return Err(PERMISSION_DENIED);
         }
         let cfg = self.hub_config.read().unwrap();
@@ -85,10 +84,11 @@ impl Api {
     }
 
     pub(crate) async fn clients_revoke(&self, caller: &Caller<'_>, params: &Value) -> Reply {
-        if !caller.admin() {
+        let id = required_string(params, "id")?;
+        if !caller.allows_target("clients.revoke", id) {
             return Err(PERMISSION_DENIED);
         }
-        let id = required_string(params, "id")?.to_owned();
+        let id = id.to_owned();
         let store = self.grants.clone();
         tokio::task::spawn_blocking(move || store.revoke(&id).map_err(|_| UNKNOWN_CLIENT))
             .await
@@ -100,7 +100,7 @@ impl Api {
         if !valid_id(id) {
             return Err(INVALID_PARAMS);
         }
-        if !caller.allows(&client_qr_scope(id)) {
+        if !caller.allows_target("clients.qr", id) {
             return Err(PERMISSION_DENIED);
         }
         let path = self.grants.path_for(id);

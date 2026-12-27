@@ -1,7 +1,6 @@
 //! Environment parsing, operator `client.json` auto-discovery, and app endpoint helpers.
 
 use crate::error::{SdkError, SdkResult};
-use serde::Deserialize;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -78,12 +77,6 @@ pub struct Credentials {
     pub env: AkbuzatEnv,
 }
 
-#[derive(Deserialize)]
-struct ClientJson {
-    url: String,
-    token: String,
-}
-
 impl Credentials {
     /// Creates credentials directly from an API URL and bearer token.
     pub fn direct(api_url: impl Into<String>, token: impl Into<String>) -> SdkResult<Self> {
@@ -135,24 +128,10 @@ impl Credentials {
         ))
     }
 
-    /// Reads operator credentials from `<runtime_dir>/client.json`.
+    /// Reads operator credentials from the system keyring for this runtime.
     pub fn from_runtime_dir(dir: &Path) -> SdkResult<Self> {
-        let path = dir.join("client.json");
-        let bytes = std::fs::read(&path).map_err(|err| {
-            SdkError::Config(format!(
-                "failed to read operator credentials from {}: {err}",
-                path.display()
-            ))
-        })?;
-        let parsed: ClientJson = serde_json::from_slice(&bytes).map_err(|err| {
-            SdkError::Config(format!("invalid JSON in {}: {err}", path.display()))
-        })?;
-        if parsed.url.trim().is_empty() || parsed.token.trim().is_empty() {
-            return Err(SdkError::Config(format!(
-                "missing url or token in {}",
-                path.display()
-            )));
-        }
+        let parsed = akbuzat_credentials::Operator::load(dir)
+            .map_err(|e| SdkError::Config(e.to_string()))?;
         Ok(Self {
             api_url: parsed.url,
             token: parsed.token,

@@ -12,6 +12,8 @@ import { UiHint } from "../ui/UiHint/index.ts";
 import { UiInline } from "../ui/UiInline/index.ts";
 import { UiStatusDot } from "../ui/UiStatusDot/index.ts";
 import { AppIcon } from "../ui/icons/index.ts";
+import type { AppPermissions } from "../operator-api/index.ts";
+import PermissionsEditor from "./PermissionsEditor.vue";
 import AppLogsDrawer from "./AppLogsDrawer.vue";
 
 const TTL_PRESETS = [
@@ -23,10 +25,13 @@ const TTL_PRESETS = [
 
 const props = defineProps<{
   app: AppStatus;
+  permissions?: AppPermissions;
+  targets: string[];
   busyId: string | null;
 }>();
 
 const emit = defineEmits<{
+  "permissions-refresh": [];
   start: [id: string];
   stop: [id: string];
   remove: [id: string];
@@ -37,6 +42,12 @@ const emit = defineEmits<{
 }>();
 
 const showHoldForm = ref(false);
+const showPermissions = ref(false);
+const pending = computed(
+  () =>
+    props.permissions?.requested.filter((p) => !props.permissions?.effective.includes(p)).length ??
+    0,
+);
 const showLogs = ref(false);
 const holdReason = ref("Операторское удержание");
 const holdTtl = ref("300");
@@ -181,6 +192,17 @@ function confirmRemove() {
           <AppIcon name="external-link" />
           <span>Открыть</span>
         </UiButton>
+        <UiButton
+          v-if="permissions && !isStatic"
+          size="sm"
+          appearance="quiet"
+          :active="showPermissions"
+          :aria-expanded="showPermissions"
+          @click="showPermissions = !showPermissions"
+        >
+          <AppIcon name="shield" /> Разрешения
+          <UiBadge v-if="pending" tone="accent">{{ pending }} на проверку</UiBadge>
+        </UiButton>
         <UiButton v-if="!isStatic" size="sm" appearance="quiet" @click="showLogs = !showLogs">
           <AppIcon name="terminal" />
           <span>{{ showLogs ? "Скрыть логи" : "Логи" }}</span>
@@ -222,6 +244,13 @@ function confirmRemove() {
       </UiInline>
     </div>
 
+    <PermissionsEditor
+      v-if="showPermissions && permissions"
+      :key="permissions.revision"
+      :row="permissions"
+      :targets="targets"
+      @refresh="emit('permissions-refresh')"
+    />
     <AppLogsDrawer v-if="!isStatic && showLogs" :app-id="app.id" />
 
     <div v-if="!isStatic" class="leases-section">

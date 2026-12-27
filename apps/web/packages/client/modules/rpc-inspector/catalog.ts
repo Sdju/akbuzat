@@ -17,7 +17,7 @@ export interface MethodGroup {
 export const STREAM_ONLY_METHODS = new Set(["events.subscribe", "events.unsubscribe"]);
 
 export const METHOD_GROUPS: MethodGroup[] = [
-  { id: "apps", title: "Приложения", prefixes: ["apps."] },
+  { id: "apps", title: "Приложения", prefixes: ["apps.", "permissions."] },
   { id: "autostart", title: "Автозагрузка", prefixes: ["autostart."] },
   { id: "lifecycle", title: "Удержания", prefixes: ["lifecycle."] },
   { id: "services", title: "Сервисы", prefixes: ["services."] },
@@ -35,6 +35,9 @@ const METHOD_DESCRIPTIONS: Record<string, string> = {
   "clients.pair": "Привязать новое устройство по X25519-ключу и выдать приглашение.",
   "clients.revoke": "Отозвать доступ удалённого клиента и удалить его привязку.",
   "clients.qr": "Сгенерировать QR-код (PNG Data URL) с приглашением для клиента.",
+  "permissions.list": "Запросы приложений и выданные права. Только оператор.",
+  "permissions.grant": "Заменить набор разрешений приложения. Только оператор.",
+  "permissions.revoke": "Отозвать выбранные или все разрешения. Только оператор.",
   "apps.list": "Список идентификаторов всех приложений из akbuzat.toml.",
   "apps.get": "Статус приложения (запущено/остановлено) и активные удержания.",
   "apps.start": "Запустить процесс приложения и дождаться готовности /healthz.",
@@ -43,8 +46,10 @@ const METHOD_DESCRIPTIONS: Record<string, string> = {
   "apps.add": "Динамически зарегистрировать новое приложение или контейнер без перезапуска демона.",
   "apps.remove": "Остановить и удалить приложение из реестра и конфигурации.",
   "autostart.status": "Состояние встроенной системы автозагрузки и перезапуска сервисов.",
-  "autostart.run": "Запустить все приложения из автозагрузки (с учётом depends_on), которые сейчас остановлены.",
-  "autostart.set": "Включить/выключить автозагрузку и политику перезапуска (restart) для приложения.",
+  "autostart.run":
+    "Запустить все приложения из автозагрузки (с учётом depends_on), которые сейчас остановлены.",
+  "autostart.set":
+    "Включить/выключить автозагрузку и политику перезапуска (restart) для приложения.",
   "config.reload": "Перечитать akbuzat.toml и обновить маршруты Caddy без перезапуска демона.",
   "lifecycle.list": "Список активных lifecycle-удержаний для приложения.",
   "lifecycle.hold": "Создать удержание, не дающее демону остановить приложение.",

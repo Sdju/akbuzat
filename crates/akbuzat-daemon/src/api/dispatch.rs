@@ -40,6 +40,32 @@ impl Api {
                 "admin": caller.admin(),
                 "permissions": caller.permissions,
             })),
+            "permissions.list" | "permissions.grant" | "permissions.revoke" => {
+                if !matches!(caller.principal, super::Principal::Operator) {
+                    return Err(PERMISSION_DENIED);
+                }
+                let control = self
+                    .control
+                    .as_ref()
+                    .ok_or(akbuzat_core::rpc::INTERNAL_ERROR)?;
+                let apps = control.config.read().unwrap().apps.clone();
+                let dir = control.runtime_dir.clone();
+                let operation = method.to_owned();
+                let input = params.clone();
+                let result = tokio::task::spawn_blocking(move || {
+                    crate::approvals::manage(&dir, &apps, &operation, &input)
+                })
+                .await
+                .map_err(|_| akbuzat_core::rpc::INTERNAL_ERROR)??;
+                if method != "permissions.list" {
+                    let id = required_string(params, "id")?;
+                    let instance = self.reg.read().unwrap().get(id).cloned();
+                    if let Some(instance) = instance {
+                        instance.lock().await.stop().await;
+                    }
+                }
+                Ok(result)
+            }
             "clients.list" => self.clients_list(caller).await,
             "clients.pair" => self.clients_pair(caller, params).await,
             "clients.revoke" => self.clients_revoke(caller, params).await,
@@ -82,13 +108,12 @@ mod tests {
     use std::{collections::HashMap, sync::RwLock};
     use tokio::sync::broadcast;
 
-    #[tokio::test]
-    async fn application_is_scoped_to_one_generation() {
+    fn test_api(permissions: &[&str]) -> (Api, SharedSession) {
         let session = SharedSession::default();
         {
             let mut s = session.lock().unwrap();
             s.token = Some("app-secret".into());
-            s.permissions = vec!["lifecycle.hold".into()];
+            s.permissions = permissions.iter().map(|p| p.to_string()).collect();
         }
         let api = Api {
             grants: GrantStore::new(Default::default()),
@@ -107,6 +132,112 @@ mod tests {
             remote_status: Default::default(),
             ephemeral_proxies: Default::default(),
         };
+        (api, session)
+    }
+
+    #[tokio::test]
+    async fn local_admin_keeps_app_identity_and_expires_with_session() {
+        let (api, session) = test_api(&["admin"]);
+        let caller = api.identify("app-secret").unwrap();
+        assert_eq!(
+            api.dispatch(&caller, "self.get", &json!({})).await.unwrap(),
+            json!({"app":"demo", "admin":true, "permissions":["admin"]})
+        );
+        let mut events = api.events.subscribe();
+        api.dispatch(&caller, "events.emit", &json!({"topic":"demo.done"}))
+            .await
+            .unwrap();
+        assert_eq!(events.try_recv().unwrap()["source"], "demo");
+        api.dispatch(&caller, "hub.config", &json!({}))
+            .await
+            .unwrap();
+        session.lock().unwrap().reset();
+        assert!(api.identify("app-secret").is_none());
+
+        let remote = Caller {
+            principal: crate::api::Principal::Remote,
+            token: "remote",
+            permissions: vec![
+                "admin".into(),
+                "apps.get.*".into(),
+                "apps.start.worker".into(),
+            ],
+        };
+        for method in [
+            "permissions.list",
+            "permissions.grant",
+            "permissions.revoke",
+        ] {
+            for principal in [&caller, &remote] {
+                assert_eq!(
+                    api.dispatch(principal, method, &json!({})).await,
+                    Err(PERMISSION_DENIED)
+                );
+            }
+        }
+        assert!(!remote.admin());
+        assert!(!remote.allows("services.echo.copy"));
+        assert!(!remote.allows_target("apps.get", "worker"));
+        assert!(remote.allows_target("apps.start", "worker"));
+        assert_eq!(
+            api.dispatch(&remote, "hub.config", &json!({})).await,
+            Err(PERMISSION_DENIED)
+        );
+    }
+
+    #[tokio::test]
+    async fn grants_are_limited_to_the_named_action_and_target() {
+        let (api, _) = test_api(&[
+            "apps.get.*",
+            "apps.stop.worker",
+            "apps.logs.worker",
+            "autostart.status",
+            "hub.config",
+            "apps.add",
+            "clients.pair",
+            "apps.*",
+            "*",
+        ]);
+        let caller = api.identify("app-secret").unwrap();
+        for method in ["autostart.status", "hub.config"] {
+            api.dispatch(&caller, method, &json!({})).await.unwrap();
+        }
+        for (method, params) in [
+            ("apps.stop", json!({"id":"worker2"})),
+            ("apps.start", json!({"id":"worker"})),
+            ("apps.logs", json!({"id":"demo"})),
+            ("apps.list", json!({})),
+            ("apps.add", json!({"config":{}})),
+            ("apps.remove", json!({"id":"worker"})),
+            (
+                "clients.pair",
+                json!({"id":"phone","hub":"x","publicKey":"y"}),
+            ),
+            ("clients.list", json!({})),
+            ("clients.revoke", json!({"id":"phone"})),
+            ("autostart.run", json!({})),
+            ("autostart.set", json!({"id":"worker","enabled":true})),
+            ("config.reload", json!({})),
+            ("tray.list", json!({})),
+        ] {
+            assert_eq!(
+                api.dispatch(&caller, method, &params).await,
+                Err(PERMISSION_DENIED),
+                "{method}"
+            );
+        }
+        for method in ["apps.get", "apps.stop", "apps.logs"] {
+            assert_eq!(
+                api.dispatch(&caller, method, &json!({"id":"worker"})).await,
+                Err(akbuzat_core::rpc::UNKNOWN_APP),
+                "{method}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn application_is_scoped_to_one_generation() {
+        let (api, session) = test_api(&["lifecycle.hold"]);
         let caller = api.identify("app-secret").unwrap();
         for (method, params) in [
             ("apps.stop", json!({"id": "demo"})),

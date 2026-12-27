@@ -6,6 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 akbuzat-core.workspace = true
+akbuzat-credentials.workspace = true
 akbuzat-tunnel.workspace = true
 axum.workspace = true
 base64.workspace = true

@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 impl Api {
     pub(crate) fn tray_list(&self, caller: &Caller<'_>) -> Reply {
-        if !caller.admin() {
+        if !caller.allows("tray.list") {
             return Err(PERMISSION_DENIED);
         }
         Ok(self.tray.list())
@@ -19,7 +19,9 @@ impl Api {
 
     pub(crate) fn tray_get(&self, caller: &Caller<'_>, params: &Value) -> Reply {
         let id = resolve_tray_target(caller, params)?;
-        if !caller.admin() && (caller.app() != Some(id) || !caller.allows(TRAY_MANAGE)) {
+        if !caller.allows_target("tray.get", id)
+            && (caller.app() != Some(id) || !caller.allows(TRAY_MANAGE))
+        {
             return Err(PERMISSION_DENIED);
         }
         self.tray.get(id)
@@ -65,7 +67,7 @@ fn verify_tray_session(
     app_id: &str,
 ) -> std::result::Result<Option<String>, akbuzat_core::rpc::RpcError> {
     let sessions = api.sessions.read().unwrap();
-    if caller.admin() {
+    if caller.admin() && caller.app() != Some(app_id) {
         if !sessions.contains_key(app_id) {
             return Err(UNKNOWN_APP);
         }

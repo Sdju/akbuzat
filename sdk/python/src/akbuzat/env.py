@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -146,6 +147,14 @@ def resolve_credentials(
         except json.JSONDecodeError as exc:
             raise AkbuzatConfigError(f"Invalid JSON in {client_json}") from exc
 
+        if isinstance(data, dict) and data.get("keyring") is True:
+            try:
+                data = json.loads(subprocess.check_output(
+                    ["akbuzat", "--runtime", rt, "operator-token", "--json"],
+                    stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                ))
+            except (OSError, subprocess.CalledProcessError, ValueError):
+                raise AkbuzatConfigError("Cannot read OS credentials via akbuzat CLI") from None
         url_val = data.get("url") if isinstance(data, dict) else None
         tok_val = data.get("token") if isinstance(data, dict) else None
         if not isinstance(url_val, str) or not url_val or not isinstance(tok_val, str) or not tok_val:

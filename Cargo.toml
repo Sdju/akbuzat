@@ -9,6 +9,7 @@ rust-version = "1.84"
 
 [workspace.dependencies]
 akbuzat-core = { path = "crates/akbuzat-core" }
+akbuzat-sdk = { path = "crates/akbuzat-sdk" }
 akbuzat-tunnel = { path = "crates/akbuzat-tunnel" }
 akbuzat-hub = { path = "crates/akbuzat-hub" }
 akbuzat-daemon = { path = "crates/akbuzat-daemon" }

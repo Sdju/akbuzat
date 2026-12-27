@@ -161,15 +161,17 @@ Akbuzat рассчитан на доверенные локальные прил
 
 - [Запуск на разных ОС, сертификаты и расширение Chromium](docs/setup.md)
 - [Веб-панель оператора и удалённый клиент](apps/web/README.md)
-- [API v1, CLI и TypeScript SDK](docs/api.md)
+- [API v1, CLI и протокол JSON-RPC](docs/api.md)
+- [SDK-пакеты для TypeScript, Python и Rust](docs/sdk.md)
 - [Удалённый доступ через Hub](docs/hub.md)
 - [Проект архитектуры и план экспериментов](docs/design.md)
 
 ## Разработка
 
-Код демона, CLI, Hub и общих библиотек находится в [crates/](crates/).
-В [apps/](apps/) находятся веб-панель и расширение Chromium, в [sdk/ts/](sdk/ts/)
-— TypeScript SDK, в [examples/](examples/) — демоприложение и эхо-сервис.
+Код демона, CLI, Hub, SDK и общих библиотек находится в [crates/](crates/).
+В [apps/](apps/) находятся веб-панель и расширение Chromium, в [sdk/](sdk/)
+— пакеты TypeScript (`@akbuzat/sdk`) и Python (`akbuzat`), в [crates/akbuzat-sdk/](crates/akbuzat-sdk/)
+— Rust-крейт `akbuzat-sdk`, в [examples/](examples/) — демоприложение и эхо-сервис.
 
 Для локальной проверки Rust-кода выполните те же команды, что и в [CI](.github/workflows/ci.yml).
 

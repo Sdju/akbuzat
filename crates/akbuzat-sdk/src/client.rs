@@ -1,0 +1,450 @@
+//! Async Tokio JSON-RPC 2.0 client covering all 33 Akbuzat API v1 methods.
+
+use crate::{
+    env::{AkbuzatEnv, Credentials},
+    error::{SdkError, SdkResult},
+    events::EventSubscription,
+    lifecycle::Lease,
+    types::{
+        ApiMethodDescription, ApiSchema, AppAddResult, AppLogsResponse, AppRemoveResult, AppStatus,
+        AutostartRunResult, AutostartSetParams, AutostartSetResult, AutostartStatus,
+        ClientPairResult, ClientQrResult, ConfigReloadResult, LeaseGrant, LeaseInfo,
+        PairedClientSummary, SelfInfo, TrayActionEvent, TrayListResponse, TraySpec, TrayState,
+    },
+};
+use serde::de::DeserializeOwned;
+use serde_json::{json, Value};
+use std::{
+    future::Future,
+    path::Path,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    time::{Duration, Instant},
+};
+
+struct ClientInner {
+    api_url: String,
+    token: String,
+    app_id: Option<String>,
+    env: AkbuzatEnv,
+    http: reqwest::Client,
+    next_id: AtomicU64,
+}
+
+/// Async client for Akbuzat API v1 (cheaply cloneable via internal `Arc`).
+#[derive(Clone)]
+pub struct AkbuzatClient {
+    inner: Arc<ClientInner>,
+}
+
+impl AkbuzatClient {
+    /// Builds a client from resolved [`Credentials`].
+    pub fn from_credentials(creds: Credentials) -> SdkResult<Self> {
+        Self::from_credentials_with_timeout(creds, Duration::from_secs(60))
+    }
+
+    /// Builds a client from resolved [`Credentials`] and a custom HTTP request timeout.
+    pub fn from_credentials_with_timeout(creds: Credentials, timeout: Duration) -> SdkResult<Self> {
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(timeout)
+            .build()
+            .map_err(|err| SdkError::Transport {
+                message: format!("failed to build HTTP client: {err}"),
+                status: None,
+            })?;
+        Ok(Self {
+            inner: Arc::new(ClientInner {
+                api_url: creds.api_url,
+                token: creds.token,
+                app_id: creds.app_id,
+                env: creds.env,
+                http,
+                next_id: AtomicU64::new(1),
+            }),
+        })
+    }
+
+    /// Connects using explicit `api_url` and `token`.
+    pub fn connect(api_url: impl Into<String>, token: impl Into<String>) -> SdkResult<Self> {
+        Self::from_credentials(Credentials::direct(api_url, token)?)
+    }
+
+    /// Connects using `AKBUZAT_API` + `AKBUZAT_TOKEN` or `AKBUZAT_RUNTIME/client.json`.
+    pub fn from_env() -> SdkResult<Self> {
+        Self::from_credentials(Credentials::from_env()?)
+    }
+
+    /// Connects if Akbuzat environment credentials exist, or returns `Ok(None)` when running standalone.
+    pub fn try_from_env() -> SdkResult<Option<Self>> {
+        let env = AkbuzatEnv::from_process();
+        if env.api_url.is_none() && env.token.is_none() && env.runtime_dir.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(Self::from_credentials(
+            Credentials::from_env_snapshot(env)?,
+        )?))
+    }
+
+    /// Connects as operator using `<runtime_dir>/client.json`.
+    pub fn from_runtime_dir(dir: impl AsRef<Path>) -> SdkResult<Self> {
+        Self::from_credentials(Credentials::from_runtime_dir(dir.as_ref())?)
+    }
+
+    pub fn api_url(&self) -> &str {
+        &self.inner.api_url
+    }
+
+    pub fn app_id(&self) -> Option<&str> {
+        self.inner.app_id.as_deref()
+    }
+
+    pub fn env(&self) -> &AkbuzatEnv {
+        &self.inner.env
+    }
+
+    /// Calls an arbitrary JSON-RPC 2.0 method and deserializes its `result`.
+    pub async fn rpc<T: DeserializeOwned>(&self, method: &str, params: Value) -> SdkResult<T> {
+        let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
+        let envelope = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params,
+        });
+        let response = self
+            .inner
+            .http
+            .post(&self.inner.api_url)
+            .bearer_auth(&self.inner.token)
+            .json(&envelope)
+            .send()
+            .await
+            .map_err(|err| SdkError::Transport {
+                message: format!("HTTP error calling {method}: {err}"),
+                status: err.status().map(|s| s.as_u16()),
+            })?;
+
+        let status = response.status();
+        if !status.is_success() {
+            return Err(SdkError::Transport {
+                message: format!("HTTP {} calling {method}", status.as_u16()),
+                status: Some(status.as_u16()),
+            });
+        }
+
+        let body: Value = response.json().await.map_err(|err| SdkError::Transport {
+            message: format!("invalid JSON reply calling {method}: {err}"),
+            status: Some(status.as_u16()),
+        })?;
+
+        if let Some(error) = body.get("error") {
+            let code = error["code"].as_i64().unwrap_or(-32603) as i32;
+            let message = error["message"]
+                .as_str()
+                .unwrap_or("internal error")
+                .to_owned();
+            return Err(SdkError::Rpc {
+                code,
+                message,
+                method: Some(method.to_owned()),
+            });
+        }
+
+        let result = body.get("result").cloned().unwrap_or(Value::Null);
+        Ok(serde_json::from_value(result)?)
+    }
+
+    // -----------------------------------------------------------------------
+    // API Introspection & Identity
+    // -----------------------------------------------------------------------
+
+    pub async fn api_methods(&self) -> SdkResult<Vec<String>> {
+        self.rpc("api.methods", json!({})).await
+    }
+
+    pub async fn api_describe(&self, method: &str) -> SdkResult<ApiMethodDescription> {
+        self.rpc("api.describe", json!({ "method": method })).await
+    }
+
+    pub async fn api_schema(&self) -> SdkResult<ApiSchema> {
+        self.rpc("api.schema", json!({})).await
+    }
+
+    pub async fn self_get(&self) -> SdkResult<SelfInfo> {
+        self.rpc("self.get", json!({})).await
+    }
+
+    // -----------------------------------------------------------------------
+    // Applications & Configuration
+    // -----------------------------------------------------------------------
+
+    pub async fn apps_list(&self) -> SdkResult<Vec<String>> {
+        self.rpc("apps.list", json!({})).await
+    }
+
+    pub async fn apps_get(&self, id: &str) -> SdkResult<AppStatus> {
+        self.rpc("apps.get", json!({ "id": id })).await
+    }
+
+    pub async fn apps_start(&self, id: &str) -> SdkResult<AppStatus> {
+        self.rpc("apps.start", json!({ "id": id })).await
+    }
+
+    pub async fn apps_stop(&self, id: &str) -> SdkResult<AppStatus> {
+        self.rpc("apps.stop", json!({ "id": id })).await
+    }
+
+    pub async fn apps_logs(&self, id: &str, tail: Option<usize>) -> SdkResult<AppLogsResponse> {
+        let params = match tail {
+            Some(t) => json!({ "id": id, "tail": t }),
+            None => json!({ "id": id }),
+        };
+        self.rpc("apps.logs", params).await
+    }
+
+    pub async fn apps_add(&self, config: Value, persist: bool) -> SdkResult<AppAddResult> {
+        self.rpc("apps.add", json!({ "config": config, "persist": persist }))
+            .await
+    }
+
+    pub async fn apps_remove(&self, id: &str, persist: bool) -> SdkResult<AppRemoveResult> {
+        self.rpc("apps.remove", json!({ "id": id, "persist": persist }))
+            .await
+    }
+
+    pub async fn config_reload(&self) -> SdkResult<ConfigReloadResult> {
+        self.rpc("config.reload", json!({})).await
+    }
+
+    // -----------------------------------------------------------------------
+    // Autostart & Supervision
+    // -----------------------------------------------------------------------
+
+    pub async fn autostart_status(&self) -> SdkResult<AutostartStatus> {
+        self.rpc("autostart.status", json!({})).await
+    }
+
+    pub async fn autostart_run(&self, force: bool) -> SdkResult<AutostartRunResult> {
+        self.rpc("autostart.run", json!({ "force": force })).await
+    }
+
+    pub async fn autostart_set(
+        &self,
+        params: &AutostartSetParams,
+    ) -> SdkResult<AutostartSetResult> {
+        self.rpc("autostart.set", serde_json::to_value(params)?)
+            .await
+    }
+
+    pub async fn autostart_wait(
+        &self,
+        timeout: Duration,
+        poll_interval: Duration,
+    ) -> SdkResult<AutostartStatus> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let status = self.autostart_status().await?;
+            if !status.running {
+                return Ok(status);
+            }
+            if Instant::now() >= deadline {
+                return Err(SdkError::Transport {
+                    message: format!("timed out waiting for autostart run #{}", status.run_id),
+                    status: None,
+                });
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            tokio::time::sleep(poll_interval.min(remaining)).await;
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Lifecycle Leases
+    // -----------------------------------------------------------------------
+
+    pub async fn lifecycle_list(&self, app: Option<&str>) -> SdkResult<Vec<LeaseInfo>> {
+        let params = match app {
+            Some(id) => json!({ "app": id }),
+            None => json!({}),
+        };
+        self.rpc("lifecycle.list", params).await
+    }
+
+    pub async fn lifecycle_hold(
+        &self,
+        reason: impl Into<String>,
+        ttl: u64,
+        app: Option<&str>,
+    ) -> SdkResult<Lease> {
+        let reason = reason.into();
+        let params = match app {
+            Some(id) => json!({ "reason": reason, "ttl": ttl, "app": id }),
+            None => json!({ "reason": reason, "ttl": ttl }),
+        };
+        let grant: LeaseGrant = self.rpc("lifecycle.hold", params).await?;
+        Ok(Lease::start(
+            self.clone(),
+            grant,
+            reason,
+            app.map(str::to_owned),
+        ))
+    }
+
+    pub async fn lifecycle_renew(&self, id: &str, app: Option<&str>) -> SdkResult<LeaseGrant> {
+        let params = match app {
+            Some(app_id) => json!({ "id": id, "app": app_id }),
+            None => json!({ "id": id }),
+        };
+        self.rpc("lifecycle.renew", params).await
+    }
+
+    pub async fn lifecycle_release(&self, id: &str, app: Option<&str>) -> SdkResult<bool> {
+        let params = match app {
+            Some(app_id) => json!({ "id": id, "app": app_id }),
+            None => json!({ "id": id }),
+        };
+        self.rpc("lifecycle.release", params).await
+    }
+
+    /// Acquires a lease for the duration of `fut`, renewing automatically and releasing when done.
+    pub async fn with_hold<T, Fut>(
+        &self,
+        reason: impl Into<String>,
+        ttl: u64,
+        app: Option<&str>,
+        fut: Fut,
+    ) -> SdkResult<T>
+    where
+        Fut: Future<Output = T>,
+    {
+        let lease = self.lifecycle_hold(reason, ttl, app).await?;
+        let output = fut.await;
+        lease.release().await?;
+        Ok(output)
+    }
+
+    // -----------------------------------------------------------------------
+    // Services
+    // -----------------------------------------------------------------------
+
+    pub async fn services_list(&self) -> SdkResult<Vec<String>> {
+        self.rpc("services.list", json!({})).await
+    }
+
+    pub async fn services_call<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Value,
+        operation: Option<&str>,
+    ) -> SdkResult<T> {
+        let payload = match operation {
+            Some(op) => json!({ "method": method, "params": params, "operation": op }),
+            None => json!({ "method": method, "params": params }),
+        };
+        self.rpc("services.call", payload).await
+    }
+
+    pub async fn services_cancel(&self, operation_id: &str) -> SdkResult<bool> {
+        self.rpc("services.cancel", json!({ "id": operation_id }))
+            .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Events
+    // -----------------------------------------------------------------------
+
+    pub async fn events_emit(&self, topic: &str, data: Value) -> SdkResult<bool> {
+        self.rpc("events.emit", json!({ "topic": topic, "data": data }))
+            .await
+    }
+
+    pub async fn events_subscribe<T: DeserializeOwned>(
+        &self,
+        topic: impl Into<String>,
+    ) -> SdkResult<EventSubscription<T>> {
+        EventSubscription::connect(&self.inner.api_url, &self.inner.token, topic.into()).await
+    }
+
+    // -----------------------------------------------------------------------
+    // System Tray
+    // -----------------------------------------------------------------------
+
+    pub async fn tray_list(&self) -> SdkResult<TrayListResponse> {
+        self.rpc("tray.list", json!({})).await
+    }
+
+    pub async fn tray_get(&self, app: Option<&str>) -> SdkResult<TrayState> {
+        let params = match app {
+            Some(id) => json!({ "app": id }),
+            None => json!({}),
+        };
+        self.rpc("tray.get", params).await
+    }
+
+    pub async fn tray_set(&self, spec: &TraySpec, app: Option<&str>) -> SdkResult<TrayState> {
+        let mut value = serde_json::to_value(spec)?;
+        if let Some(id) = app {
+            if let Some(map) = value.as_object_mut() {
+                map.insert("app".into(), json!(id));
+            }
+        }
+        self.rpc("tray.set", value).await
+    }
+
+    pub async fn tray_clear(&self, app: Option<&str>) -> SdkResult<bool> {
+        let params = match app {
+            Some(id) => json!({ "app": id }),
+            None => json!({}),
+        };
+        self.rpc("tray.clear", params).await
+    }
+
+    pub async fn tray_subscribe_actions(
+        &self,
+        app: Option<&str>,
+    ) -> SdkResult<EventSubscription<TrayActionEvent>> {
+        let target = app.or(self.app_id()).ok_or_else(|| {
+            SdkError::Config("missing AKBUZAT_APP_ID (pass app or set AKBUZAT_APP_ID)".into())
+        })?;
+        self.events_subscribe(format!("tray.action.{target}")).await
+    }
+
+    // -----------------------------------------------------------------------
+    // Remote Clients & Hub Pairing
+    // -----------------------------------------------------------------------
+
+    pub async fn clients_list(&self) -> SdkResult<Vec<PairedClientSummary>> {
+        self.rpc("clients.list", json!({})).await
+    }
+
+    pub async fn clients_pair(
+        &self,
+        id: &str,
+        hub: &str,
+        public_key: &str,
+        permissions: &[String],
+    ) -> SdkResult<ClientPairResult> {
+        self.rpc(
+            "clients.pair",
+            json!({
+                "id": id,
+                "hub": hub,
+                "publicKey": public_key,
+                "permissions": permissions,
+            }),
+        )
+        .await
+    }
+
+    pub async fn clients_revoke(&self, id: &str) -> SdkResult<bool> {
+        self.rpc("clients.revoke", json!({ "id": id })).await
+    }
+
+    pub async fn clients_qr(&self, id: &str) -> SdkResult<ClientQrResult> {
+        self.rpc("clients.qr", json!({ "id": id })).await
+    }
+}

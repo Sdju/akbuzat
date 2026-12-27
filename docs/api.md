@@ -80,18 +80,21 @@ printf 'Authorization: Bearer %s\n' "$AKBUZAT_TOKEN" |
 `--cacert` с путём к публичному корню тестового CA. WebSocket подключается
 через GET с Upgrade по тому же пути. Один канал выполняет запросы по очереди.
 
-### TypeScript на сервере
+### SDK-пакеты (TypeScript, Python, Rust)
+
+Для удобной интеграции проектов доступны полноценные SDK-пакеты с покрытием всех
+методов API v1, автоопределением окружения, WebSocket-подписками и помощниками
+для HTTP/STDIO сервисов — подробнее в [руководстве по SDK](sdk.md).
+
+Пример на TypeScript (`@akbuzat/sdk` или прямой импорт `./sdk/ts/akbuzat.ts`):
 
 ```ts
-import {akbuzat} from './sdk/ts/akbuzat.ts'
+import { createClient } from '@akbuzat/sdk'
 
-const api = akbuzat(process.env)
-const lease = await api.lifecycle.hold('Build', 60)
-try {
-  await build({signal: lease.signal})
-} finally {
-  await lease.release()
-}
+const api = createClient()
+await api.lifecycle.withHold('Build', async (lease) => {
+  await build({ signal: lease.signal })
+}, { ttl: 60 })
 ```
 
 Разрешение `lifecycle.hold` позволяет работать с удержаниями своего экземпляра.

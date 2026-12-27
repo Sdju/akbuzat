@@ -1,0 +1,98 @@
+# SDK для интеграции с Akbuzat
+
+Akbuzat предоставляет три официальных SDK-пакета с единой моделью API v1 (все 33 метода JSON-RPC 2.0), автоопределением окружения, управлением удержаниями (`lifecycle`), потоковыми событиями по WebSocket, системным треем (`tray`) и готовыми помощниками для реализации HTTP/STDIO сервисов.
+
+| Экосистема | Пакет | Расположение | Зависимости | Документация |
+| --- | --- | --- | --- | --- |
+| **TypeScript / JavaScript** (Node 22+, Bun, Deno) | `@akbuzat/sdk` | [sdk/ts/](../sdk/ts/) | 0 runtime-зависимостей | [sdk/ts/README.md](../sdk/ts/README.md) |
+| **Python** (3.10+, sync + asyncio) | `akbuzat` | [sdk/python/](../sdk/python/) | 0 runtime-зависимостей | [sdk/python/README.md](../sdk/python/README.md) |
+| **Rust** (Tokio) | `akbuzat-sdk` | [crates/akbuzat-sdk/](../crates/akbuzat-sdk/) | Workspace crates | [crates/akbuzat-sdk/README.md](../crates/akbuzat-sdk/README.md) |
+
+## Ключевые возможности всех пакетов
+
+1. **Автоопределение окружения и гибридный режим**:
+   - Автоматически читают `AKBUZAT_API` + `AKBUZAT_TOKEN` внутри управляемого приложения или `AKBUZAT_RUNTIME/client.json` в режиме оператора.
+   - `connectOptional()` (TS) / `connect_optional()` (Python) / `AkbuzatClient::try_from_env()` (Rust) возвращают `null`/`None`, если проект запущен автономно вне Akbuzat — код приложения работает одинаково в обоих режимах.
+   - Разбор `{port}` / `{socket}` из аргументов командной строки и `AKBUZAT_PORT` через `parseAppEndpoint` / `parse_app_endpoint`.
+2. **Полное покрытие API v1 (33 метода)**:
+   - `api.*` (`methods`, `describe`, `schema`) и `self.get`
+   - `apps.*` (`list`, `get`, `start`, `stop`, `logs`, `add`, `remove`) и `config.reload`
+   - `autostart.*` (`status`, `run`, `set` + удобный `wait`)
+   - `lifecycle.*` (`hold`, `renew`, `release`, `list` + автопродление каждые `ttl / 3` и RAII/context-manager)
+   - `services.*` (`list`, `call`, `cancel`, отмена через `AbortSignal` в TS)
+   - `events.*` (`emit`, `subscribe`, `unsubscribe`, потоковое чтение по WebSocket)
+   - `tray.*` (`list`, `get`, `set`, `clear`, `onAction` / `subscribe_actions`, хелперы для PNG-иконок и меню)
+   - `clients.*` (`list`, `pair`, `revoke`, `qr`)
+3. **Готовые адаптеры для поставщиков сервисов**:
+   - Constant-time проверка заголовка `Authorization: Bearer <AKBUZAT_SERVICE_TOKEN>` (защита от прямых запросов через прокси).
+   - Лимит размера тела (1 МиБ) и стандартная диспетчеризация JSON-RPC 2.0.
+   - TS: `createServiceHandler()` (`node:http` и Web Fetch `Request`/`Response`), `runStdioService()`, `isHealthCheckPath()`.
+   - Python: `ServiceRouter` с `asgi_app()` (FastAPI/Starlette/Uvicorn), `wsgi_app()` (Flask/Django) и `run_stdio_service()`.
+   - Rust: `ServiceRouter` с `handle_http()` (Axum/Actix/Hyper) и `run_stdio()`.
+4. **Структурированные ошибки**:
+   - Разделение ошибок конфигурации (`AkbuzatConfigError`), транспорта (`AkbuzatTransportError`) и RPC-ошибок демона (`AkbuzatRpcError` с кодами `-32700..-32014` и предикатами `isPermissionDenied`, `isNotFound`, `isTimeout`, `isCancelled`).
+
+## Сценарии интеграции
+
+### 1. Подключение к существующему проекту (без ломки локального запуска)
+
+Используйте опциональное подключение, чтобы ваш проект продолжал запускаться напрямую (`npm run dev`, `uvicorn`, `cargo run`), но при запуске под Akbuzat автоматически получал трей, удержания и события.
+
+**TypeScript / Node.js:**
+
+```ts
+import { connectOptional, parseAppEndpoint } from '@akbuzat/sdk'
+
+const ak = connectOptional()
+const endpoint = parseAppEndpoint(process.argv[2], { defaultPort: 3000 })
+
+if (ak) {
+  await ak.tray.set({ title: 'My Project', tooltip: `URL: ${ak.env.appUrl}` })
+}
+```
+
+**Python (FastAPI / Uvicorn):**
+
+```python
+from akbuzat import connect_optional_async, parse_app_endpoint
+
+ak = connect_optional_async()
+endpoint = parse_app_endpoint(default_port=8000)
+```
+
+**Rust (Tokio / Axum):**
+
+```rust,no_run
+use akbuzat_sdk::{parse_app_endpoint, AkbuzatClient};
+
+let ak = AkbuzatClient::try_from_env()?;
+let endpoint = parse_app_endpoint(std::env::args().nth(1).as_deref(), 3000)?;
+```
+
+### 2. Удержание процесса на время фоновой операции
+
+В режиме `lifetime = "tabs"` демон останавливает приложение после закрытия последней вкладки. Чтобы долгая операция (сборка, экспорт, индексация, обучение модели) не оборвалась, оберните её в удержание:
+
+- **TS**: `await ak.lifecycle.withHold('Build', async (lease) => { ... }, { ttl: 60 })` или `await using lease = await ak.lifecycle.hold('Build', 60)`.
+- **Python**: `with ak.lifecycle.hold("Build", ttl=60) as lease:` или `async with await ak.lifecycle.hold("Build", ttl=60) as lease:`.
+- **Rust**: `ak.with_hold("Build", 60, None, async { ... }).await?`.
+
+### 3. Публикация собственного сервиса для других приложений
+
+Зарегистрируйте сервис в `akbuzat.toml`:
+
+```toml
+[services.notes]
+transport = "http"
+app = "my-notes"
+path = "/rpc"
+methods = ["search"]
+```
+
+И подключите роутер из SDK на маршруте `/rpc` — проверка `AKBUZAT_SERVICE_TOKEN` и разбор JSON-RPC будут выполнены автоматически.
+
+### 4. Минимальные права и безопасность
+
+- Выдавайте приложению в `akbuzat.toml` только необходимые разрешения в `permissions` (например, `["lifecycle.hold", "tray.manage", "services.echo.copy"]`).
+- Никогда не передавайте `AKBUZAT_TOKEN`, `AKBUZAT_SERVICE_TOKEN` и содержимое `client.json` в браузерный код или публичные логи.
+- Для показа QR привязки Hub запрашивайте `clients.qr(id)` на сервере и отдавайте пользователю с заголовком `Cache-Control: no-store`.

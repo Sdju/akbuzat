@@ -115,6 +115,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "akbuzat-sdk"
+version = "0.1.0"
+dependencies = [
+ "akbuzat-core",
+ "axum",
+ "base64",
+ "futures-util",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "akbuzat-tunnel"
 version = "0.1.0"
 dependencies = [

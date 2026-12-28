@@ -91,8 +91,9 @@ impl Api {
             }
             "hub.config" => self.hub_config(caller),
             "proxy.session.create" => Err(PERMISSION_DENIED),
+            "desktop.install" | "desktop.uninstall" => self.desktop(caller, method, params).await,
             "apps.list" => self.apps_list(caller),
-            "apps.get" | "apps.start" | "apps.stop" => {
+            "apps.get" | "apps.open" | "apps.start" | "apps.stop" => {
                 self.apps_control(caller, method, params).await
             }
             "apps.logs" => self.apps_logs(caller, params).await,
@@ -197,6 +198,14 @@ pub(super) mod tests {
             for principal in [&caller, &remote] {
                 assert_eq!(
                     api.dispatch(principal, method, &json!({})).await,
+                    Err(PERMISSION_DENIED)
+                );
+            }
+        }
+        for method in ["apps.open", "desktop.install", "desktop.uninstall"] {
+            for principal in [&caller, &remote] {
+                assert_eq!(
+                    api.dispatch(principal, method, &json!({"id":"demo"})).await,
                     Err(PERMISSION_DENIED)
                 );
             }

@@ -14,6 +14,7 @@ import type {
   AppLogsResponse,
   AppRemoveResult,
   AppStatus,
+  DesktopResult,
   AutostartCompletedEvent,
   AutostartRunResult,
   AutostartSetParams,
@@ -136,7 +137,13 @@ export class AkbuzatClient implements Disposable {
   /**
    * Application lifecycle, logs, and dynamic registration (`apps.*`).
    */
+  readonly desktop = {
+    install: (id: string) => this.rpc<DesktopResult>('desktop.install', { id }),
+    uninstall: (id: string) => this.rpc<DesktopResult>('desktop.uninstall', { id }),
+  }
+
   readonly apps = {
+    open: (id: string) => this.rpc<{ id: string, url: string }>('apps.open', { id }),
     list: () => this.rpc<string[]>('apps.list'),
     get: (id: string) => this.rpc<AppStatus>('apps.get', { id }),
     start: (id: string) => this.rpc<AppStatus>('apps.start', { id }),

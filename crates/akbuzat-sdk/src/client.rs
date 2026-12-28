@@ -190,6 +190,18 @@ impl AkbuzatClient {
         self.rpc("apps.get", json!({ "id": id })).await
     }
 
+    pub async fn desktop_install(&self, id: &str) -> SdkResult<crate::DesktopResult> {
+        self.rpc("desktop.install", json!({ "id": id })).await
+    }
+
+    pub async fn desktop_uninstall(&self, id: &str) -> SdkResult<crate::DesktopResult> {
+        self.rpc("desktop.uninstall", json!({ "id": id })).await
+    }
+
+    pub async fn apps_open(&self, id: &str) -> SdkResult<crate::AppOpenResult> {
+        self.rpc("apps.open", json!({ "id": id })).await
+    }
+
     pub async fn apps_start(&self, id: &str) -> SdkResult<AppStatus> {
         self.rpc("apps.start", json!({ "id": id })).await
     }

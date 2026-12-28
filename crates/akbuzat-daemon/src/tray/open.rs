@@ -21,40 +21,31 @@ pub fn open_app_url(app_id: &str, path: &str) {
     open_url(&url);
 }
 
-#[cfg(target_os = "linux")]
-fn spawn_browser(url: &str) -> std::io::Result<()> {
-    Command::new("xdg-open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn spawn_browser(url: &str) -> std::io::Result<()> {
-    Command::new("open")
-        .arg(url)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    Ok(())
-}
-
-#[cfg(windows)]
-fn spawn_browser(url: &str) -> std::io::Result<()> {
-    Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()?;
-    Ok(())
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn spawn_browser(_url: &str) -> std::io::Result<()> {
-    Ok(())
+pub(crate) fn spawn_browser(url: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "linux")]
+    let mut cmd = Command::new("xdg-open");
+    #[cfg(target_os = "macos")]
+    let mut cmd = Command::new("open");
+    #[cfg(windows)]
+    let mut cmd = {
+        let mut cmd = Command::new("rundll32");
+        cmd.arg("url.dll,FileProtocolHandler");
+        cmd
+    };
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    {
+        let mut child = cmd
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        // Tray callbacks can also run outside the async runtime.
+        std::thread::Builder::new().spawn(move || {
+            let _ = child.wait();
+        })?;
+        Ok(())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    Err(std::io::ErrorKind::Unsupported.into())
 }

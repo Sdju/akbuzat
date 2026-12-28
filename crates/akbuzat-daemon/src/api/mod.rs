@@ -3,6 +3,7 @@
 mod apps;
 mod autostart;
 mod clients;
+mod desktop;
 mod dispatch;
 mod events;
 pub(crate) mod notifications;

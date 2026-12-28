@@ -1,0 +1,70 @@
+#!/bin/bash
+# Linux integration test. Requires the user's keyring, Caddy, PyGObject and desktop-file-utils.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+if [[ -z ${CADDY_BIN:-} && -x target/usr/bin/caddy ]]; then
+  export CADDY_BIN="$PWD/target/usr/bin/caddy"
+fi
+root=$(mktemp -d '/tmp/ak menu.XXXXXXXX')
+export XDG_DATA_HOME="$root/data" AKBUZAT_RUNTIME="$root/my runtime" AKBUZAT_NO_TRAY=1
+unset AKBUZAT_TOKEN AKBUZAT_API
+export PATH="$root:$(realpath "${CARGO_TARGET_DIR:-target}/debug"):$PATH"
+cd "$root"
+cat >xdg-open <<'EOF'
+#!/bin/sh
+printf '%s\n' "$1" >> "$XDG_DATA_HOME/urls"
+EOF
+chmod +x xdg-open
+cleanup() {
+  if [[ -d "$AKBUZAT_RUNTIME" ]]; then akbuzat daemon stop >/dev/null || true; fi
+  rm -rf -- "$root"
+}
+trap cleanup EXIT
+file="$XDG_DATA_HOME/applications/akbuzat-demo.desktop"
+read -r first second < <(python3 -c '
+import socket
+a, b = socket.socket(), socket.socket()
+for s in (a, b):
+    s.bind(("127.0.0.1", 0))
+print(a.getsockname()[1], b.getsockname()[1])')
+for port in "$first" "$second"; do
+  mkdir "my project $port"
+  echo "$port" >"my project $port/index.html"
+  cat >akbuzat.toml <<EOF
+[domains]
+port = $port
+[[apps]]
+id = "demo"
+runtime = "static"
+cwd = "my project $port"
+[apps.desktop]
+enabled = true
+name = "Test Menu"
+categories = ["Development"]
+EOF
+  akbuzat daemon start
+  if [[ $port == "$first" ]]; then
+    akbuzat desktop install demo --json | grep '"changed":true'
+    akbuzat desktop install demo --json | grep '"changed":false'
+    desktop-file-validate "$file"
+  fi
+  python3 -c '
+from gi.repository import GioUnix
+app = GioUnix.DesktopAppInfo.new("akbuzat-demo.desktop")
+assert app.get_display_name() == "Test Menu"
+assert app.launch([], None)'
+  for i in {1..50}; do
+    if grep -qs ":$port/" "$XDG_DATA_HOME/urls"; then break; fi
+    sleep 0.1
+  done
+  grep -Fx "https://demo.ak.localhost:$port/" "$XDG_DATA_HOME/urls"
+  curl --retry 3 --retry-connrefused -kfsS --noproxy '*' --resolve "demo.ak.localhost:$port:127.0.0.1" \
+    "https://demo.ak.localhost:$port/" | grep -Fx "$port"
+  if [[ $port == "$second" ]]; then
+    akbuzat desktop uninstall demo --json | grep '"installed":false'
+    test ! -e "$file"
+  fi
+  akbuzat daemon stop
+  if akbuzat apps open demo 2>/dev/null; then exit 1; fi
+done

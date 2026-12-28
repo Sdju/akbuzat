@@ -34,6 +34,14 @@ use akbuzat_core::Result;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
+#[derive(Debug, Subcommand)]
+pub enum DesktopCommand {
+    /// Install or update an enabled launcher.
+    Install { id: String },
+    /// Remove a launcher owned by this runtime.
+    Uninstall { id: String },
+}
+
 /// Unified Akbuzat CLI for running the daemon, hub, native host, and operator/remote commands.
 #[derive(Debug, Parser)]
 #[command(
@@ -186,6 +194,12 @@ pub enum RpcCommand {
         command: AppsCommand,
     },
 
+    /// Manage launchers in the local user's application menu.
+    Desktop {
+        #[command(subcommand)]
+        command: DesktopCommand,
+    },
+
     /// Manage built-in autostart boot order and crash supervision policies.
     Autostart {
         #[command(subcommand)]
@@ -333,6 +347,13 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Api { command } => meta::run_api(command, ctx).await,
         RpcCommand::Self_ { command } => meta::run_self(command, ctx).await,
         RpcCommand::Apps { command } => apps::run(command, ctx).await,
+        RpcCommand::Desktop { command } => {
+            let (method, id) = match command {
+                DesktopCommand::Install { id } => ("desktop.install", id),
+                DesktopCommand::Uninstall { id } => ("desktop.uninstall", id),
+            };
+            ctx.call(method, serde_json::json!({"id": id})).await
+        }
         RpcCommand::Autostart { command } => autostart::run(command, ctx).await,
         RpcCommand::Lifecycle { command } => lifecycle::run(command, ctx).await,
         RpcCommand::Services { command } => services::run(command, ctx).await,

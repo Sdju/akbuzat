@@ -19,6 +19,7 @@ Akbuzat предоставляет три официальных SDK-пакет�
 2. **Методы API v1**:
    - `api.*` (`methods`, `describe`, `schema`) и `self.get`
    - `apps.*` (`list`, `get`, `start`, `stop`, `logs`, `add`, `remove`) и `config.reload`
+   - [Системное меню](api.md#установка-в-системное-меню) для локального оператора. В TypeScript и Python (sync и asyncio) вызовите `client.desktop.install(id)`, `client.apps.open(id)` и `client.desktop.uninstall(id)`. В Rust доступны `desktop_install`, `apps_open` и `desktop_uninstall`.
    - `autostart.*` (`status`, `run`, `set` + удобный `wait`)
    - `lifecycle.*` (`hold`, `renew`, `release`, `list` + автопродление каждые `ttl / 3` и RAII/context-manager)
    - `services.*` (`list`, `call`, `cancel`, отмена через `AbortSignal` в TS)

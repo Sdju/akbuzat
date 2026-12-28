@@ -52,7 +52,11 @@ async fn apply(proxy: &Proxy<'_>, app: &str, active: &mut Active, req: &mut Requ
     } else {
         vec![]
     };
-    let hints = HashMap::<&str, zbus::zvariant::Value>::new();
+    let identity = format!("akbuzat-{app}");
+    let hints = HashMap::from([(
+        "desktop-entry",
+        zbus::zvariant::Value::from(identity.as_str()),
+    )]);
     let body = message
         .body
         .replace('&', "&amp;")

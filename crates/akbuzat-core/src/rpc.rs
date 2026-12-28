@@ -33,6 +33,12 @@ pub const NOTIFICATIONS_UNAVAILABLE: RpcError = (-32015, "notifications unavaila
 pub const NOTIFICATION_LIMIT: RpcError = (-32016, "notification limit reached");
 pub const SECRETS_UNAVAILABLE: RpcError = (-32017, "secret store unavailable");
 
+pub const DESKTOP_UNAVAILABLE: RpcError = (-32018, "desktop integration unavailable");
+pub const DESKTOP_CONFLICT: RpcError = (
+    -32019,
+    "desktop entry or icon belongs to another installation or was modified",
+);
+
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
     ("api.describe", "method"),
@@ -49,6 +55,9 @@ pub const METHODS: &[(&str, &str)] = &[
     ("proxy.session.create", "app publicKey"),
     ("apps.list", ""),
     ("apps.get", "id"),
+    ("desktop.install", "id"),
+    ("desktop.uninstall", "id"),
+    ("apps.open", "id"),
     ("apps.start", "id"),
     ("apps.stop", "id"),
     ("apps.logs", "id tail?"),

@@ -172,6 +172,9 @@ pub enum AppsCommand {
         id: String,
     },
 
+    /// Start the app and open its current URL in the default browser.
+    Open { id: String },
+
     /// Start an application (and its `depends_on` dependencies) if not already running.
     Start {
         /// Application identifier.
@@ -237,6 +240,7 @@ pub(crate) async fn run(command: AppsCommand, ctx: ExecContext<'_>) -> Result<()
     match command {
         AppsCommand::List => ctx.call("apps.list", json!({})).await,
         AppsCommand::Get { id } => ctx.call("apps.get", json!({ "id": id })).await,
+        AppsCommand::Open { id } => ctx.call("apps.open", json!({ "id": id })).await,
         AppsCommand::Start { id } => ctx.call("apps.start", json!({ "id": id })).await,
         AppsCommand::Stop { id } => ctx.call("apps.stop", json!({ "id": id })).await,
         AppsCommand::Logs { id, lines, follow } => {

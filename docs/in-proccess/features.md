@@ -77,6 +77,8 @@ height = 900
 
 ## 6. Установка в системное меню
 
+[Реализовано для Linux/XDG](../api.md#установка-в-системное-меню). Локальный оператор устанавливает и удаляет ярлыки через CLI или RPC. `apps.open` открывает основной адрес в системном браузере. Проверка через GIO находится в `tests/api/desktop`. Для Windows и macOS остаются отдельные адаптеры установки.
+
 Образцы Projector — [XDG](../../../image-gen/projector/packages/core/modules/os/modules/linux/install-desktop.ts), [меню Пуск](../../../image-gen/projector/packages/core/modules/os/modules/windows/install-desktop.ts), [macOS](../../../image-gen/projector/packages/core/modules/os/modules/darwin/install-desktop.ts). Предлагаются .desktop и XDG icons, .lnk и .app launcher bundle.
 
 ```toml

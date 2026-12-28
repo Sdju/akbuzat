@@ -93,6 +93,17 @@ class _AsyncSelfNamespace:
         return await self._client.rpc("self.get")
 
 
+class _AsyncDesktopNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def install(self, app_id: str) -> dict[str, Any]:
+        return await self._client.rpc("desktop.install", {"id": app_id})
+
+    async def uninstall(self, app_id: str) -> dict[str, Any]:
+        return await self._client.rpc("desktop.uninstall", {"id": app_id})
+
+
 class _AsyncAppsNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -102,6 +113,9 @@ class _AsyncAppsNamespace:
 
     async def get(self, app_id: str) -> dict[str, Any]:
         return await self._client.rpc("apps.get", {"id": app_id})
+
+    async def open(self, app_id: str) -> dict[str, Any]:
+        return await self._client.rpc("apps.open", {"id": app_id})
 
     async def start(self, app_id: str) -> dict[str, Any]:
         return await self._client.rpc("apps.start", {"id": app_id})
@@ -435,6 +449,7 @@ class AsyncAkbuzatClient:
 
         self.api = _AsyncApiNamespace(self)
         self.self = _AsyncSelfNamespace(self)
+        self.desktop = _AsyncDesktopNamespace(self)
         self.apps = _AsyncAppsNamespace(self)
         self.config = _AsyncConfigNamespace(self)
         self.autostart = _AsyncAutostartNamespace(self)

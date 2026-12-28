@@ -25,6 +25,8 @@ pub mod rpc_code {
     pub const NOTIFICATIONS_UNAVAILABLE: i32 = -32015;
     pub const NOTIFICATION_LIMIT: i32 = -32016;
     pub const SECRETS_UNAVAILABLE: i32 = -32017;
+    pub const DESKTOP_UNAVAILABLE: i32 = -32018;
+    pub const DESKTOP_CONFLICT: i32 = -32019;
 }
 
 /// Result alias using [`SdkError`].

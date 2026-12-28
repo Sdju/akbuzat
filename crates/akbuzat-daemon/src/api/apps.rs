@@ -49,6 +49,7 @@ impl Api {
         let proxyable = caller.remote() && caller.allows(&app_proxy_scope(id));
         let can_get = caller.app() == Some(id) || caller.allows_target("apps.get", id);
         let allowed = match method {
+            "apps.open" => matches!(caller.principal, super::Principal::Operator),
             "apps.get" => can_get || proxyable,
             "apps.start" | "apps.stop" => caller.allows_target(method, id),
             _ => false,
@@ -64,7 +65,20 @@ impl Api {
             .cloned()
             .ok_or(UNKNOWN_APP)?;
 
-        if method == "apps.start" {
+        let open_url = if method == "apps.open" {
+            Some(
+                instance
+                    .lock()
+                    .await
+                    .domains
+                    .as_ref()
+                    .and_then(|d| d.primary_url("/"))
+                    .ok_or(CONFIG_INVALID)?,
+            )
+        } else {
+            None
+        };
+        if method == "apps.start" || open_url.is_some() {
             let needs_start = {
                 let mut guard = instance.lock().await;
                 let running = guard.running();
@@ -82,6 +96,11 @@ impl Api {
             }
         }
         let mut app = instance.lock().await;
+        if let Some(url) = open_url {
+            crate::tray::open::spawn_browser(&url)
+                .map_err(|_| akbuzat_core::rpc::DESKTOP_UNAVAILABLE)?;
+            return Ok(json!({"id": id, "url": url}));
+        }
         if method == "apps.stop" {
             app.stop().await;
         }

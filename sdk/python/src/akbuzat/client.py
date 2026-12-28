@@ -100,6 +100,17 @@ class _SelfNamespace:
         return self._client.rpc("self.get")
 
 
+class _DesktopNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def install(self, app_id: str) -> dict[str, Any]:
+        return self._client.rpc("desktop.install", {"id": app_id})
+
+    def uninstall(self, app_id: str) -> dict[str, Any]:
+        return self._client.rpc("desktop.uninstall", {"id": app_id})
+
+
 class _AppsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -109,6 +120,9 @@ class _AppsNamespace:
 
     def get(self, app_id: str) -> dict[str, Any]:
         return self._client.rpc("apps.get", {"id": app_id})
+
+    def open(self, app_id: str) -> dict[str, Any]:
+        return self._client.rpc("apps.open", {"id": app_id})
 
     def start(self, app_id: str) -> dict[str, Any]:
         return self._client.rpc("apps.start", {"id": app_id})
@@ -450,6 +464,7 @@ class AkbuzatClient:
 
         self.api = _ApiNamespace(self)
         self.self = _SelfNamespace(self)
+        self.desktop = _DesktopNamespace(self)
         self.apps = _AppsNamespace(self)
         self.config = _ConfigNamespace(self)
         self.autostart = _AutostartNamespace(self)

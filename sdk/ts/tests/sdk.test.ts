@@ -138,6 +138,11 @@ async function startMockDaemon(expectedToken = 'test-token') {
         return { app: 'myide', admin: false, permissions: ['lifecycle.hold', 'tray.manage'] }
       case 'apps.list':
         return ['myide', 'postgres']
+      case 'desktop.install':
+      case 'desktop.uninstall':
+        return { id: params.id, installed: method === 'desktop.install', changed: true }
+      case 'apps.open':
+        return { id: params.id, url: 'https://myide.ak.localhost/' }
       case 'apps.get':
       case 'apps.start':
       case 'apps.stop':
@@ -424,6 +429,9 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       assert.equal((await client.api.schema()).version, 1)
       assert.equal((await client.self.get()).app, 'myide')
       assert.deepEqual(await client.apps.list(), ['myide', 'postgres'])
+      assert.equal((await client.desktop.install('myide')).installed, true)
+      assert.equal((await client.apps.open('myide')).id, 'myide')
+      assert.equal((await client.desktop.uninstall('myide')).installed, false)
       assert.equal((await client.apps.start('myide')).running, true)
       assert.equal((await client.apps.stop('myide')).running, false)
       assert.equal((await client.apps.logs('myide', 50)).lines.length, 1)

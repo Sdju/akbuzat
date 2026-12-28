@@ -483,3 +483,9 @@ export interface AkbuzatClientOptions {
   /** Custom fetch implementation (defaults to `globalThis.fetch`). */
   fetch?: typeof globalThis.fetch
 }
+
+export interface DesktopResult {
+  id: string
+  installed: boolean
+  changed: boolean
+}

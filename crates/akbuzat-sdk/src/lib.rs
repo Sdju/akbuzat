@@ -85,6 +85,10 @@ mod tests {
                 "permissions": ["lifecycle.hold", "tray.manage"]
             })),
             "apps.list" => Ok(json!(["myide", "postgres"])),
+            "desktop.install" | "desktop.uninstall" => Ok(json!({
+                "id": params["id"], "installed": method == "desktop.install", "changed": true
+            })),
+            "apps.open" => Ok(json!({"id": params["id"], "url": "https://myide.ak.localhost/"})),
             "apps.get" | "apps.start" | "apps.stop" => {
                 let app_id = params["id"].as_str().unwrap_or("");
                 if app_id == "missing" {
@@ -303,6 +307,9 @@ mod tests {
             Some("myide")
         );
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
+        assert!(client.desktop_install("myide").await.unwrap().installed);
+        assert_eq!(client.apps_open("myide").await.unwrap().id, "myide");
+        assert!(!client.desktop_uninstall("myide").await.unwrap().installed);
         assert!(client.apps_start("myide").await.unwrap().running);
         assert!(!client.apps_stop("myide").await.unwrap().running);
         assert_eq!(

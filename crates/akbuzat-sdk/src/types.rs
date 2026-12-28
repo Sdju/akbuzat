@@ -316,3 +316,16 @@ pub fn tray_icon_from_png_file(path: impl AsRef<Path>) -> SdkResult<TrayIcon> {
     let bytes = std::fs::read(path)?;
     Ok(tray_icon_from_png_bytes(&bytes))
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopResult {
+    pub id: String,
+    pub installed: bool,
+    pub changed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AppOpenResult {
+    pub id: String,
+    pub url: String,
+}

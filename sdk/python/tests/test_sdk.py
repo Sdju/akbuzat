@@ -273,6 +273,10 @@ class MockDaemon:
             return ok({"app": "myide", "admin": False, "permissions": ["lifecycle.hold", "tray.manage"]})
         if method == "apps.list":
             return ok(["myide", "postgres"])
+        if method in ("desktop.install", "desktop.uninstall"):
+            return ok({"id": params["id"], "installed": method == "desktop.install", "changed": True})
+        if method == "apps.open":
+            return ok({"id": params["id"], "url": "https://myide.ak.localhost/"})
         if method in ("apps.get", "apps.start", "apps.stop"):
             if params["id"] == "missing":
                 return err(int(RpcErrorCode.NOT_FOUND), "unknown application")
@@ -405,6 +409,9 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.api.schema()["version"] == 1
         assert client.self.get()["app"] == "myide"
         assert client.apps.list() == ["myide", "postgres"]
+        assert client.desktop.install("myide")["installed"]
+        assert client.apps.open("myide")["id"] == "myide"
+        assert not client.desktop.uninstall("myide")["installed"]
         assert client.apps.start("myide")["running"] is True
         assert client.apps.stop("myide")["running"] is False
         assert len(client.apps.logs("myide", tail=10)["lines"]) == 1
@@ -478,6 +485,9 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert await client.secrets.delete("key") is True
             assert await client.notifications.show("job", "Done") is True
             assert await client.notifications.close("job") is True
+            assert (await client.desktop.install("myide"))["installed"]
+            assert (await client.apps.open("myide"))["id"] == "myide"
+            assert not (await client.desktop.uninstall("myide"))["installed"]
             assert await client.apps.list() == ["myide", "postgres"]
             assert await client.services.call("echo.copy", {"async": True}) == {"async": True}
 

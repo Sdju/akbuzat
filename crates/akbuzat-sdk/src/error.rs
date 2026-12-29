@@ -28,6 +28,7 @@ pub mod rpc_code {
     pub const DESKTOP_UNAVAILABLE: i32 = -32018;
     pub const DESKTOP_CONFLICT: i32 = -32019;
     pub const PERMISSION_REQUEST_LIMIT: i32 = -32020;
+    pub const STORAGE_UNAVAILABLE: i32 = -32021;
 }
 
 /// Result alias using [`SdkError`].

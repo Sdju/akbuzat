@@ -122,6 +122,8 @@ permissions = [
 | `lifecycle.list.<id>` | Только чтение удержаний |
 | `secrets.read` | Чтение секретов своего приложения |
 | `secrets.write` | Создание, замена и удаление секретов своего приложения |
+| `storage.userFolders` | Чтение путей стандартных пользовательских папок хоста (`downloads`, `documents`, `desktop`) |
+| `storage.appFolders` | Получение и создание постоянных каталогов своего приложения (`data`, `config`, `cache`, `logs`) |
 | `notifications.show` | Показ, замена и закрытие уведомлений текущего запуска приложения |
 | `shortcuts.manage` | Регистрация сочетаний и получение событий своего приложения |
 | `tray.manage` | Чтение, изменение и сброс своего меню, подписка на свои действия |
@@ -347,6 +349,48 @@ ID, runtime, отпечатке запуска и исполняемом фай�
 
 Сквозную проверку HTTP, Rust SDK и CLI на тестовом хранилище запускает
 `tests/api/secrets`.
+
+## Каталоги хранения
+
+Запущенное локальное приложение может запрашивать пути к своим постоянным
+каталогам на хосте и к стандартным пользовательским папкам для выбора начальной
+директории. Добавьте `storage.appFolders` и/или `storage.userFolders` в
+`permissions` приложения (или запросите их через `permissions.request`).
+Оператор и удалённые клиенты Hub доступа не получают. Поле `app` передавать
+нельзя — пространство определяется по вызывающему приложению.
+
+| Метод | Параметры | Право | Результат |
+| --- | --- | --- | --- |
+| `storage.info` | `{}` | Любое из двух | `{app, runtime, containerized, appFolders?, userFolders?}` — только разрешённые разделы |
+| `storage.getAppFolder` | `name` (`data`, `config`, `cache`, `logs`) | `storage.appFolders` | Абсолютный путь на хосте (создаётся при отсутствии с правами `0700` на Unix) |
+| `storage.getUserFolder` | `name` (`downloads`, `documents`, `desktop`) | `storage.userFolders` | Абсолютный путь существующего каталога на хосте |
+
+- **Изоляция и сохранность.** Постоянные каталоги приложения привязаны к ID
+  приложения (`akbuzat/apps/<app_id>`) внутри стандартных каталогов ОС
+  (`XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_STATE_HOME` на Linux;
+  `~/Library/*` на macOS; `%LOCALAPPDATA%`/`%APPDATA%` на Windows) и не зависят от
+  каталога `runtime` или смены `runtime` в `akbuzat.toml`.
+- **Пользовательские папки.** На Linux демон читает `XDG_*_DIR`,
+  `$XDG_CONFIG_HOME/user-dirs.dirs` и при отсутствии ключа проверяет
+  `$HOME/Downloads`, `$HOME/Documents`, `$HOME/Desktop`. Работает без графической
+  сессии. На Windows сейчас используются стандартные подкаталоги
+  `%USERPROFILE%` (без учёта перенаправления Known Folders / OneDrive). Если
+  стандартный каталог отключён или отсутствует на диске,
+  `storage.getUserFolder` возвращает ошибку `-32021`, а в `storage.info` поле
+  равно `null`.
+- **Контейнеры.** Все пути принадлежат файловой системе хоста. Если приложение
+  запущено в контейнере (`docker`, `podman`, `compose`), `storage.info` возвращает
+  `containerized: true` — напрямую внутри контейнера эти пути доступны только при
+  явном монтировании. Получение пути само по себе не даёт доступа к файлам через RPC.
+
+```sh
+akbuzat storage info
+akbuzat storage app-folder data
+akbuzat storage user-folder downloads
+```
+
+Сквозную проверку HTTP, Rust SDK и CLI с изолированными каталогами XDG без
+графической сессии запускает `tests/api/storage`.
 
 ## Установка в системное меню
 

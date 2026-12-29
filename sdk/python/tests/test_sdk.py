@@ -343,6 +343,29 @@ class MockDaemon:
             return ok({"name": params["name"], "state": "prompt", "declared": False})
         if method == "permissions.request":
             return ok({"id": "req-1", "name": params["name"], "status": "pending"})
+        if method == "storage.info":
+            return ok(
+                {
+                    "app": "myide",
+                    "runtime": "process",
+                    "containerized": False,
+                    "appFolders": {
+                        "data": "/tmp/ak/myide/data",
+                        "config": "/tmp/ak/myide/config",
+                        "cache": "/tmp/ak/myide/cache",
+                        "logs": "/tmp/ak/myide/logs",
+                    },
+                    "userFolders": {
+                        "downloads": "/home/u/Downloads",
+                        "documents": "/home/u/Documents",
+                        "desktop": None,
+                    },
+                }
+            )
+        if method == "storage.getUserFolder":
+            return ok(f"/home/u/{params['name']}")
+        if method == "storage.getAppFolder":
+            return ok(f"/tmp/ak/myide/{params['name']}")
         if method == "secrets.set":
             return ok(params == {"name": "key", "value": "fixture"})
         if method in ("secrets.available", "secrets.delete"):
@@ -441,6 +464,9 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.notifications.close("job") is True
         assert client.permissions.query("notifications.show")["state"] == "prompt"
         assert client.permissions.request("notifications.show", reason="Notify")["status"] == "pending"
+        assert client.storage.info()["app"] == "myide"
+        assert client.storage.get_user_folder("downloads") == "/home/u/downloads"
+        assert client.storage.get_app_folder("data") == "/tmp/ak/myide/data"
         tray_state = client.tray.set(
             title="My IDE",
             icon=tray_icon_from_png_bytes(b"\x89PNG"),
@@ -489,6 +515,9 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert await client.secrets.get("key") == "fixture"
             assert await client.secrets.get("missing") is None
             assert await client.secrets.delete("key") is True
+            assert (await client.storage.info())["app"] == "myide"
+            assert await client.storage.get_user_folder("downloads") == "/home/u/downloads"
+            assert await client.storage.get_app_folder("data") == "/tmp/ak/myide/data"
             assert await client.notifications.show("job", "Done") is True
             assert await client.notifications.close("job") is True
             assert (await client.desktop.install("myide"))["installed"]

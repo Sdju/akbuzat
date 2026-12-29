@@ -328,6 +328,20 @@ class _SecretsNamespace:
         return self._client.rpc("secrets.delete", {"name": name})
 
 
+class _StorageNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def info(self) -> dict[str, Any]:
+        return self._client.rpc("storage.info", {})
+
+    def get_user_folder(self, name: str) -> str:
+        return self._client.rpc("storage.getUserFolder", {"name": name})
+
+    def get_app_folder(self, name: str) -> str:
+        return self._client.rpc("storage.getAppFolder", {"name": name})
+
+
 class _NotificationsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -495,6 +509,7 @@ class AkbuzatClient:
         self.services = _ServicesNamespace(self)
         self.events = _EventsNamespace(self)
         self.secrets = _SecretsNamespace(self)
+        self.storage = _StorageNamespace(self)
         self.notifications = _NotificationsNamespace(self)
         self.permissions = _PermissionsNamespace(self)
         self.tray = _TrayNamespace(self)

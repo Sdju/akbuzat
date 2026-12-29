@@ -47,6 +47,8 @@ const captions: Record<string, string> = {
   "secrets.read": "Чтение секретов",
   "secrets.write": "Запись секретов",
   "shortcuts.manage": "Глобальные сочетания",
+  "storage.userFolders": "Пользовательские папки",
+  "storage.appFolders": "Каталоги приложения",
 };
 function title(scope: string) {
   return scope.startsWith("services.")

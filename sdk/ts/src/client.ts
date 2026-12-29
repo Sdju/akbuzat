@@ -36,6 +36,7 @@ import type {
   PermissionRequestResult,
   SelfInfo,
   ServiceCallOptions,
+  StorageInfo,
   SubscribeOptions,
   Subscription,
   NotificationSpec,
@@ -43,6 +44,8 @@ import type {
   ShortcutActionEvent,
   TrayActionEvent,
   TrayListResponse,
+  UserFolderName,
+  AppFolderName,
   TraySpec,
   TrayState,
 } from './types.ts'
@@ -333,6 +336,14 @@ export class AkbuzatClient implements Disposable {
     get: (name: string) => this.rpc<string | null>('secrets.get', { name }),
     set: (name: string, value: string) => this.rpc<boolean>('secrets.set', { name, value }),
     delete: (name: string) => this.rpc<boolean>('secrets.delete', { name }),
+  }
+
+  readonly storage = {
+    info: () => this.rpc<StorageInfo>('storage.info', {}),
+    getUserFolder: (name: UserFolderName) =>
+      this.rpc<string>('storage.getUserFolder', { name }),
+    getAppFolder: (name: AppFolderName) =>
+      this.rpc<string>('storage.getAppFolder', { name }),
   }
 
   readonly notifications = {

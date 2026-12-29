@@ -10,7 +10,8 @@ use crate::{
         AutostartRunResult, AutostartSetParams, AutostartSetResult, AutostartStatus,
         ClientPairResult, ClientQrResult, ConfigReloadResult, LeaseGrant, LeaseInfo,
         PairedClientSummary, PermissionChangedEvent, PermissionQueryResult,
-        PermissionRequestResult, SelfInfo, TrayActionEvent, TrayListResponse, TraySpec, TrayState,
+        PermissionRequestResult, SelfInfo, StorageInfo, TrayActionEvent, TrayListResponse,
+        TraySpec, TrayState,
     },
 };
 use serde::de::DeserializeOwned;
@@ -439,6 +440,24 @@ impl AkbuzatClient {
             })?,
         };
         self.events_subscribe(format!("permissions.changed.{app}"))
+            .await
+    }
+
+    // -----------------------------------------------------------------------
+    // Storage
+    // -----------------------------------------------------------------------
+
+    pub async fn storage_info(&self) -> SdkResult<StorageInfo> {
+        self.rpc("storage.info", json!({})).await
+    }
+
+    pub async fn storage_get_user_folder(&self, name: impl AsRef<str>) -> SdkResult<String> {
+        self.rpc("storage.getUserFolder", json!({ "name": name.as_ref() }))
+            .await
+    }
+
+    pub async fn storage_get_app_folder(&self, name: impl AsRef<str>) -> SdkResult<String> {
+        self.rpc("storage.getAppFolder", json!({ "name": name.as_ref() }))
             .await
     }
 

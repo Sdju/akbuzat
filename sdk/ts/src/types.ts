@@ -47,6 +47,30 @@ export interface PermissionChangedEvent {
   denied: string[]
 }
 
+export type UserFolderName = 'downloads' | 'documents' | 'desktop'
+export type AppFolderName = 'data' | 'config' | 'cache' | 'logs'
+
+export interface StorageAppFolders {
+  data: string | null
+  config: string | null
+  cache: string | null
+  logs: string | null
+}
+
+export interface StorageUserFolders {
+  downloads: string | null
+  documents: string | null
+  desktop: string | null
+}
+
+export interface StorageInfo {
+  app: string
+  runtime: string
+  containerized: boolean
+  appFolders?: StorageAppFolders
+  userFolders?: StorageUserFolders
+}
+
 // ---------------------------------------------------------------------------
 // Lifecycle Leases
 // ---------------------------------------------------------------------------

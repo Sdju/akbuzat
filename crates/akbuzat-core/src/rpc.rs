@@ -39,6 +39,7 @@ pub const DESKTOP_CONFLICT: RpcError = (
     "desktop entry or icon belongs to another installation or was modified",
 );
 pub const PERMISSION_REQUEST_LIMIT: RpcError = (-32020, "permission request limit reached");
+pub const STORAGE_UNAVAILABLE: RpcError = (-32021, "storage folder unavailable");
 
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
@@ -93,6 +94,9 @@ pub const METHODS: &[(&str, &str)] = &[
     ("shortcuts.list", ""),
     ("shortcuts.register", "id keys"),
     ("shortcuts.unregister", "id"),
+    ("storage.info", ""),
+    ("storage.getUserFolder", "name"),
+    ("storage.getAppFolder", "name"),
     ("tray.list", ""),
     ("tray.get", "app?"),
     (

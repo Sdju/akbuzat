@@ -51,6 +51,33 @@ pub struct PermissionChangedEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageAppFolders {
+    pub data: Option<String>,
+    pub config: Option<String>,
+    pub cache: Option<String>,
+    pub logs: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageUserFolders {
+    pub downloads: Option<String>,
+    pub documents: Option<String>,
+    pub desktop: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    pub app: String,
+    pub runtime: String,
+    pub containerized: bool,
+    #[serde(default)]
+    pub app_folders: Option<StorageAppFolders>,
+    #[serde(default)]
+    pub user_folders: Option<StorageUserFolders>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LeaseGrant {
     pub id: String,
     pub ttl: u64,

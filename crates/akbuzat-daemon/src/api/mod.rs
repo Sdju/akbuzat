@@ -13,6 +13,7 @@ mod remote_proxy;
 mod secrets;
 mod services;
 pub(crate) mod shortcuts;
+mod storage;
 mod transport;
 mod tray;
 mod ui;

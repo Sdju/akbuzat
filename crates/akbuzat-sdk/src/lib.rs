@@ -18,6 +18,7 @@ pub mod service;
 pub mod types;
 
 pub use akbuzat_core::notification::{Notification, NotificationAction};
+pub use akbuzat_core::storage::{AppFolder, UserFolder};
 pub use client::AkbuzatClient;
 pub use env::{is_running_in_akbuzat, parse_app_endpoint, AkbuzatEnv, AppEndpoint, Credentials};
 pub use error::{rpc_code, SdkError, SdkResult};
@@ -94,6 +95,24 @@ mod tests {
                 "name": params["name"],
                 "status": "pending"
             })),
+            "storage.info" => Ok(json!({
+                "app": "myide",
+                "runtime": "process",
+                "containerized": false,
+                "appFolders": {
+                    "data": "/tmp/ak/myide/data",
+                    "config": "/tmp/ak/myide/config",
+                    "cache": "/tmp/ak/myide/cache",
+                    "logs": "/tmp/ak/myide/logs"
+                },
+                "userFolders": {
+                    "downloads": "/home/u/Downloads",
+                    "documents": "/home/u/Documents",
+                    "desktop": null
+                }
+            })),
+            "storage.getUserFolder" => Ok(json!(format!("/home/u/{}", params["name"].as_str().unwrap_or("")))),
+            "storage.getAppFolder" => Ok(json!(format!("/tmp/ak/myide/{}", params["name"].as_str().unwrap_or("")))),
             "apps.list" => Ok(json!(["myide", "postgres"])),
             "desktop.install" | "desktop.uninstall" => Ok(json!({
                 "id": params["id"], "installed": method == "desktop.install", "changed": true
@@ -331,6 +350,27 @@ mod tests {
                 .unwrap()
                 .status,
             "pending"
+        );
+        let storage_info = client.storage_info().await.unwrap();
+        assert_eq!(storage_info.app, "myide");
+        assert!(!storage_info.containerized);
+        assert_eq!(
+            storage_info.app_folders.unwrap().data.as_deref(),
+            Some("/tmp/ak/myide/data")
+        );
+        assert_eq!(
+            client
+                .storage_get_user_folder(UserFolder::Downloads)
+                .await
+                .unwrap(),
+            "/home/u/downloads"
+        );
+        assert_eq!(
+            client
+                .storage_get_app_folder(AppFolder::Data)
+                .await
+                .unwrap(),
+            "/tmp/ak/myide/data"
         );
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
         assert!(client.desktop_install("myide").await.unwrap().installed);

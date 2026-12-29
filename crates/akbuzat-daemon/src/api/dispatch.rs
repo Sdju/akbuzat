@@ -80,6 +80,9 @@ impl Api {
             "shortcuts.list" | "shortcuts.register" | "shortcuts.unregister" => {
                 self.shortcuts_rpc(caller, method, params)
             }
+            "storage.info" | "storage.getUserFolder" | "storage.getAppFolder" => {
+                self.storage_rpc(caller, method, params).await
+            }
             "tray.list" => self.tray_list(caller),
             "tray.get" => self.tray_get(caller, params),
             "tray.set" => self.tray_set(caller, params),

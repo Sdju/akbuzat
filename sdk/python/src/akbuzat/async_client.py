@@ -323,6 +323,20 @@ class _AsyncSecretsNamespace:
         return await self._client.rpc("secrets.delete", {"name": name})
 
 
+class _AsyncStorageNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def info(self) -> dict[str, Any]:
+        return await self._client.rpc("storage.info", {})
+
+    async def get_user_folder(self, name: str) -> str:
+        return await self._client.rpc("storage.getUserFolder", {"name": name})
+
+    async def get_app_folder(self, name: str) -> str:
+        return await self._client.rpc("storage.getAppFolder", {"name": name})
+
+
 class _AsyncNotificationsNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -480,6 +494,7 @@ class AsyncAkbuzatClient:
         self.services = _AsyncServicesNamespace(self)
         self.events = _AsyncEventsNamespace(self)
         self.secrets = _AsyncSecretsNamespace(self)
+        self.storage = _AsyncStorageNamespace(self)
         self.notifications = _AsyncNotificationsNamespace(self)
         self.permissions = _AsyncPermissionsNamespace(self)
         self.tray = _AsyncTrayNamespace(self)

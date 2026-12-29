@@ -6,6 +6,8 @@ pub const NOTIFICATIONS_SHOW: &str = "notifications.show";
 pub const SECRETS_READ: &str = "secrets.read";
 pub const SECRETS_WRITE: &str = "secrets.write";
 pub const SHORTCUTS_MANAGE: &str = "shortcuts.manage";
+pub const STORAGE_USER_FOLDERS: &str = "storage.userFolders";
+pub const STORAGE_APP_FOLDERS: &str = "storage.appFolders";
 pub const TRAY_MANAGE: &str = "tray.manage";
 pub const OPERATOR_SOURCE: &str = "@operator";
 pub const TRAY_SOURCE: &str = "@tray";
@@ -76,6 +78,8 @@ pub fn validate_permission_scope(scope: &str) -> bool {
             | "secrets.read"
             | "secrets.write"
             | "shortcuts.manage"
+            | "storage.userFolders"
+            | "storage.appFolders"
             | "tray.manage"
             | "tray.list"
     ) {
@@ -189,6 +193,8 @@ mod tests {
             "secrets.read",
             "secrets.write",
             "shortcuts.manage",
+            "storage.userFolders",
+            "storage.appFolders",
             "tray.manage",
             "apps.get.worker",
             "apps.get.*",

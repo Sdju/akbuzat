@@ -26,6 +26,7 @@ Akbuzat предоставляет три официальных SDK-пакет�
    - `services.*` (`list`, `call`, `cancel`, отмена через `AbortSignal` в TS)
    - `events.*` (`emit`, `subscribe`, `unsubscribe`, потоковое чтение по WebSocket)
    - [Секреты приложений](api.md#секреты-приложений). В TypeScript и Python (sync и asyncio) доступны `client.secrets.available()`, `get(name)`, `set(name, value)` и `delete(name)`. В Rust используйте `secrets_available`, `secrets_get`, `secrets_set` и `secrets_delete`. Отсутствие записи при чтении обозначается `null` в TypeScript и `None` в Python и Rust.
+   - [Каталоги хранения](api.md#каталоги-хранения). В TypeScript доступны `client.storage.info()`, `getUserFolder(name)` и `getAppFolder(name)`; в Python (sync и asyncio) — `client.storage.info()`, `get_user_folder(name)` и `get_app_folder(name)`; в Rust — `storage_info`, `storage_get_user_folder` и `storage_get_app_folder`.
    - [Системные уведомления](api.md#системные-уведомления) в Linux. TypeScript — `api.notifications.show({ id, title, body, action })` и `api.notifications.close(id)`. Python (sync и asyncio) — `client.notifications.show(id, title, body=..., path=...)` и `client.notifications.close(id)`. Rust — `client.notifications_show(&message)` с типом `akbuzat_sdk::Notification` и `client.notifications_close(id)`.
    - `tray.*` (`list`, `get`, `set`, `clear`, `onAction` / `subscribe_actions`, хелперы для PNG-иконок и меню)
    - `clients.*` (`list`, `pair`, `revoke`, `qr`)

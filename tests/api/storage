@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+root=$(mktemp -d '/tmp/ak-storage.XXXXXXXX')
+trap 'rm -rf -- "$root"' EXIT
+mkdir -p "$root/home/Custom Downloads" "$root/config"
+cat >"$root/config/user-dirs.dirs" <<'EOF'
+XDG_DOWNLOAD_DIR="$HOME/Custom Downloads"
+XDG_DESKTOP_DIR="$HOME/"
+EOF
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export HOME="$root/home"
+export XDG_DATA_HOME="$root/data"
+export XDG_CONFIG_HOME="$root/config"
+export XDG_CACHE_HOME="$root/cache"
+export XDG_STATE_HOME="$root/state"
+unset XDG_DOWNLOAD_DIR XDG_DOCUMENTS_DIR XDG_DESKTOP_DIR DISPLAY WAYLAND_DISPLAY
+export PATH="${CARGO_TARGET_DIR:-$PWD/target}/debug:$PATH"
+cargo test --locked -p akbuzat-daemon --lib storage_http_cli -- --ignored

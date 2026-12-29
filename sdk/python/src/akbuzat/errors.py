@@ -30,6 +30,7 @@ class RpcErrorCode(IntEnum):
     DESKTOP_UNAVAILABLE = -32018
     DESKTOP_CONFLICT = -32019
     PERMISSION_REQUEST_LIMIT = -32020
+    STORAGE_UNAVAILABLE = -32021
 
 
 class AkbuzatError(Exception):

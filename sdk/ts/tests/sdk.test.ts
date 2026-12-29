@@ -241,6 +241,27 @@ async function startMockDaemon(expectedToken = 'test-token') {
         return { name: params.name, state: 'prompt', declared: false }
       case 'permissions.request':
         return { id: 'req-1', name: params.name, status: 'pending' }
+      case 'storage.info':
+        return {
+          app: 'myide',
+          runtime: 'process',
+          containerized: false,
+          appFolders: {
+            data: '/tmp/ak/myide/data',
+            config: '/tmp/ak/myide/config',
+            cache: '/tmp/ak/myide/cache',
+            logs: '/tmp/ak/myide/logs',
+          },
+          userFolders: {
+            downloads: '/home/u/Downloads',
+            documents: '/home/u/Documents',
+            desktop: null,
+          },
+        }
+      case 'storage.getUserFolder':
+        return `/home/u/${String(params.name)}`
+      case 'storage.getAppFolder':
+        return `/tmp/ak/myide/${String(params.name)}`
       case 'secrets.get':
         return params.name === 'key' ? 'fixture' : null
       case 'secrets.set':
@@ -482,6 +503,12 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       assert.equal(await client.secrets.get('key'), 'fixture')
       assert.equal(await client.secrets.get('missing'), null)
       assert.equal(await client.secrets.delete('key'), true)
+      const storageInfo = await client.storage.info()
+      assert.equal(storageInfo.app, 'myide')
+      assert.equal(storageInfo.containerized, false)
+      assert.equal(storageInfo.appFolders?.data, '/tmp/ak/myide/data')
+      assert.equal(await client.storage.getUserFolder('downloads'), '/home/u/downloads')
+      assert.equal(await client.storage.getAppFolder('data'), '/tmp/ak/myide/data')
       assert.equal(await client.notifications.show({ id: 'job', title: 'Done', action: { type: 'open_url', path: '/jobs' } }), true)
       assert.equal(await client.notifications.close('job'), true)
       assert.deepEqual(await client.shortcuts.list(), [])

@@ -12,6 +12,7 @@ mod permissions;
 mod remote;
 mod secrets;
 mod services;
+mod storage;
 mod tray;
 
 use crate::{
@@ -240,6 +241,12 @@ pub enum RpcCommand {
         command: ShortcutCommand,
     },
 
+    /// Inspect and resolve managed user and application storage folders.
+    Storage {
+        #[command(subcommand)]
+        command: storage::StorageCommand,
+    },
+
     /// Manage system tray icons and menus for applications.
     Tray {
         #[command(subcommand)]
@@ -411,6 +418,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
                 }
             }
         }
+        RpcCommand::Storage { command } => storage::run(command, ctx).await,
         RpcCommand::Tray { command } => tray::run(command, ctx).await,
         RpcCommand::Call(args) => meta::run_call(args, ctx).await,
     }

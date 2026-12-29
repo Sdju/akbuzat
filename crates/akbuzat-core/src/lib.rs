@@ -13,6 +13,7 @@ pub mod permissions;
 pub mod qr;
 pub mod rpc;
 pub mod shortcut;
+pub mod storage;
 pub mod tray;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

@@ -12,7 +12,7 @@ use crate::{
     state::session::SharedSession,
     tray::TrayManager,
 };
-use akbuzat_core::{crypto::token, domain::AppDomains, Result};
+use akbuzat_core::{crypto::token, domain::AppDomains, launch::LaunchPayload, Result};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -356,6 +356,14 @@ impl Instance {
     }
 
     pub async fn ensure(&mut self, nav: bool) -> Result<bool> {
+        self.ensure_with_initial(nav, None).await
+    }
+
+    pub(crate) async fn ensure_with_initial(
+        &mut self,
+        nav: bool,
+        initial: Option<LaunchPayload>,
+    ) -> Result<bool> {
         if self.app.runtime == AppRuntime::Static {
             return Ok(true);
         }
@@ -412,6 +420,7 @@ impl Instance {
             session.permissions = permissions;
         }
         let credential = token()?;
+        let instance_id = token()?;
         self.service_token = token()?;
 
         let mut cmd = match self.app.runtime {
@@ -507,7 +516,11 @@ impl Instance {
             self.app.runtime.as_str(),
             child.id()
         );
-        self.session.lock().unwrap().token = Some(credential);
+        {
+            let mut session = self.session.lock().unwrap();
+            session.token = Some(credential);
+            session.launch.mark_started(instance_id, initial);
+        }
         self.child = Some((child, group));
 
         let start_timeout = Duration::from_secs(self.app.start_timeout_seconds);

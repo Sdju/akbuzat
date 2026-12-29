@@ -8,8 +8,8 @@ use akbuzat_core::{
     crypto::token,
     permissions::{
         is_app_requestable_scope, permissions_changed_topic, scope_matches,
-        validate_permission_scope, DIALOGS_OPEN, NOTIFICATIONS_SHOW, OPERATOR_SOURCE,
-        PERMISSIONS_REQUESTED_TOPIC, SHORTCUTS_MANAGE, TRAY_MANAGE,
+        validate_permission_scope, DIALOGS_OPEN, LAUNCH_RECEIVE, NOTIFICATIONS_SHOW,
+        OPERATOR_SOURCE, PERMISSIONS_REQUESTED_TOPIC, SHORTCUTS_MANAGE, TRAY_MANAGE,
     },
     rpc::{
         required_string, Reply, RpcError, APP_STOPPED, INTERNAL_ERROR, INVALID_PARAMS,
@@ -378,6 +378,17 @@ impl Api {
                         .any(|p| scope_matches(p, DIALOGS_OPEN))
                 {
                     guard.dialog_cancel.take();
+                }
+                let still_has_launch = guard
+                    .permissions
+                    .iter()
+                    .any(|p| scope_matches(p, LAUNCH_RECEIVE));
+                if !still_has_launch
+                    && old_effective
+                        .iter()
+                        .any(|p| scope_matches(p, LAUNCH_RECEIVE))
+                {
+                    guard.launch.clear_queue();
                 }
             }
         }

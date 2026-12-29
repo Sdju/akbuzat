@@ -31,3 +31,4 @@ windows-sys.workspace = true
 [dev-dependencies]
 akbuzat-sdk.workspace = true
 keyring = "3.6.3"
+tokio-tungstenite.workspace = true

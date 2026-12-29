@@ -684,6 +684,37 @@ impl ShellConfig {
     }
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LaunchConfig {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protocols: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub open_browser: bool,
+}
+
+impl LaunchConfig {
+    pub fn validate(&self) -> Result<()> {
+        if self.protocols.len() > akbuzat_core::launch::MAX_PROTOCOLS_PER_APP {
+            return Err(format!(
+                "launch.protocols exceeds maximum of {} entries",
+                akbuzat_core::launch::MAX_PROTOCOLS_PER_APP
+            )
+            .into());
+        }
+        let mut seen = HashSet::new();
+        for scheme in &self.protocols {
+            let Some(normalized) = akbuzat_core::launch::normalize_protocol_scheme(scheme) else {
+                return Err(format!("invalid launch.protocols entry '{scheme}'").into());
+            };
+            if !seen.insert(normalized) {
+                return Err(format!("duplicate launch.protocols entry '{scheme}'").into());
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopConfig {
@@ -751,6 +782,8 @@ pub struct AppConfig {
     pub static_site: Option<StaticConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<ShellConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<LaunchConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TraySpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -859,6 +892,11 @@ impl AppConfig {
             shell
                 .validate()
                 .map_err(|err| format!("invalid shell config for '{}': {err}", self.id))?;
+        }
+        if let Some(launch) = &self.launch {
+            launch
+                .validate()
+                .map_err(|err| format!("invalid launch config for '{}': {err}", self.id))?;
         }
         if let Some(spec) = &self.tray {
             spec.validate()

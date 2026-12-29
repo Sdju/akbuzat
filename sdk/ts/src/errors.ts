@@ -31,6 +31,8 @@ export const RpcErrorCode = {
   DIALOGS_UNAVAILABLE: -32022,
   DIALOG_BUSY: -32023,
   SHELL_UNAVAILABLE: -32024,
+  LAUNCH_UNAVAILABLE: -32025,
+  PROTOCOL_CONFLICT: -32026,
 } as const
 
 export type RpcErrorCodeValue = (typeof RpcErrorCode)[keyof typeof RpcErrorCode] | number

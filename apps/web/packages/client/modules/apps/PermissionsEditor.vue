@@ -54,6 +54,7 @@ const captions: Record<string, string> = {
   "shell.openPath": "Открытие файлов и папок",
   "shell.showItemInFolder": "Показ в файловом менеджере",
   "shell.trashItem": "Перемещение в корзину",
+  "launch.receive": "Повторный запуск и URL-схемы",
 };
 function title(scope: string) {
   return scope.startsWith("services.")

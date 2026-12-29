@@ -273,6 +273,41 @@ async function startMockDaemon(expectedToken = 'test-token') {
       case 'shell.showItemInFolder':
       case 'shell.trashItem':
         return true
+      case 'launch.info':
+        return {
+          app: (params.app as string | undefined) ?? 'myide',
+          instanceId: (params.app as string | undefined) ?? 'myide',
+          startedAt: 1700000000000,
+          protocols: ['projector'],
+          initial: {
+            id: 'launch-1',
+            app: 'myide',
+            coldStart: true,
+            receivedAt: 1700000000001,
+            url: 'projector://open?path=/tmp/demo',
+          },
+        }
+      case 'launch.isProtocolRegistered':
+        return {
+          app: (params.app as string | undefined) ?? 'myide',
+          scheme: params.scheme,
+          registered: true,
+        }
+      case 'launch.registerProtocol':
+      case 'launch.unregisterProtocol':
+        return {
+          id: params.id,
+          scheme: params.scheme,
+          registered: method === 'launch.registerProtocol',
+          changed: true,
+        }
+      case 'launch.dispatch':
+        return {
+          id: 'launch-2',
+          app: params.id,
+          coldStart: false,
+          openedBrowser: false,
+        }
       case 'secrets.get':
         return params.name === 'key' ? 'fixture' : null
       case 'secrets.set':
@@ -536,6 +571,14 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       assert.equal(await client.shell.openPath('/tmp/out.pdf'), true)
       assert.equal(await client.shell.showItemInFolder('/tmp/out.pdf'), true)
       assert.equal(await client.shell.trashItem('/tmp/out.pdf'), true)
+      assert.equal((await client.launch.info()).app, 'myide')
+      assert.equal((await client.launch.isProtocolRegistered('projector')).registered, true)
+      assert.equal((await client.launch.registerProtocol('myide', 'projector')).registered, true)
+      assert.equal((await client.launch.unregisterProtocol('myide', 'projector')).registered, false)
+      assert.equal(
+        (await client.launch.dispatch({ id: 'myide', url: 'projector://open?path=/tmp/demo' })).app,
+        'myide'
+      )
       assert.equal(await client.notifications.show({ id: 'job', title: 'Done', action: { type: 'open_url', path: '/jobs' } }), true)
       assert.equal(await client.notifications.close('job'), true)
       assert.deepEqual(await client.shortcuts.list(), [])

@@ -379,6 +379,42 @@ class MockDaemon:
             "shell.trashItem",
         ):
             return ok(True)
+        if method == "launch.info":
+            app = params.get("app") or "myide"
+            return ok(
+                {
+                    "app": app,
+                    "instanceId": app,
+                    "startedAt": 1700000000000,
+                    "protocols": ["projector"],
+                }
+            )
+        if method == "launch.isProtocolRegistered":
+            return ok(
+                {
+                    "app": params.get("app") or "myide",
+                    "scheme": params["scheme"],
+                    "registered": True,
+                }
+            )
+        if method in ("launch.registerProtocol", "launch.unregisterProtocol"):
+            return ok(
+                {
+                    "id": params["id"],
+                    "scheme": params["scheme"],
+                    "registered": method == "launch.registerProtocol",
+                    "changed": True,
+                }
+            )
+        if method == "launch.dispatch":
+            return ok(
+                {
+                    "id": "launch-2",
+                    "app": params["id"],
+                    "coldStart": False,
+                    "openedBrowser": False,
+                }
+            )
         if method == "secrets.set":
             return ok(params == {"name": "key", "value": "fixture"})
         if method in ("secrets.available", "secrets.delete"):
@@ -487,6 +523,14 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.shell.open_path("/tmp/out.pdf") is True
         assert client.shell.show_item_in_folder("/tmp/out.pdf") is True
         assert client.shell.trash_item("/tmp/out.pdf") is True
+        assert client.launch.info()["app"] == "myide"
+        assert client.launch.is_protocol_registered("projector")["registered"] is True
+        assert client.launch.register_protocol("myide", "projector")["registered"] is True
+        assert client.launch.unregister_protocol("myide", "projector")["registered"] is False
+        assert (
+            client.launch.dispatch("myide", url="projector://open?path=/tmp/demo")["app"]
+            == "myide"
+        )
         tray_state = client.tray.set(
             title="My IDE",
             icon=tray_icon_from_png_bytes(b"\x89PNG"),
@@ -545,6 +589,13 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert await client.shell.open_path("/tmp/out.pdf") is True
             assert await client.shell.show_item_in_folder("/tmp/out.pdf") is True
             assert await client.shell.trash_item("/tmp/out.pdf") is True
+            assert (await client.launch.info())["app"] == "myide"
+            assert (await client.launch.is_protocol_registered("projector"))["registered"] is True
+            assert (await client.launch.register_protocol("myide", "projector"))["registered"] is True
+            assert (await client.launch.unregister_protocol("myide", "projector"))["registered"] is False
+            assert (
+                await client.launch.dispatch("myide", url="projector://open?path=/tmp/demo")
+            )["app"] == "myide"
             assert await client.notifications.show("job", "Done") is True
             assert await client.notifications.close("job") is True
             assert (await client.desktop.install("myide"))["installed"]

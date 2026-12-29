@@ -415,6 +415,46 @@ class _ShellNamespace:
         return self._client.rpc("shell.trashItem", {"path": path})
 
 
+class _LaunchNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def info(self, *, app: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if app is not None:
+            params["app"] = app
+        return self._client.rpc("launch.info", params)
+
+    def is_protocol_registered(self, scheme: str, *, app: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"scheme": scheme}
+        if app is not None:
+            params["app"] = app
+        return self._client.rpc("launch.isProtocolRegistered", params)
+
+    def register_protocol(self, app_id: str, scheme: str) -> dict[str, Any]:
+        return self._client.rpc("launch.registerProtocol", {"id": app_id, "scheme": scheme})
+
+    def unregister_protocol(self, app_id: str, scheme: str) -> dict[str, Any]:
+        return self._client.rpc("launch.unregisterProtocol", {"id": app_id, "scheme": scheme})
+
+    def dispatch(
+        self,
+        app_id: str,
+        *,
+        url: str | None = None,
+        files: list[str] | None = None,
+        args: list[str] | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"id": app_id}
+        if url is not None:
+            params["url"] = url
+        if files:
+            params["files"] = files
+        if args:
+            params["args"] = args
+        return self._client.rpc("launch.dispatch", params)
+
+
 class _NotificationsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -586,6 +626,7 @@ class AkbuzatClient:
         self.storage = _StorageNamespace(self)
         self.dialogs = _DialogsNamespace(self)
         self.shell = _ShellNamespace(self)
+        self.launch = _LaunchNamespace(self)
         self.notifications = _NotificationsNamespace(self)
         self.permissions = _PermissionsNamespace(self)
         self.tray = _TrayNamespace(self)

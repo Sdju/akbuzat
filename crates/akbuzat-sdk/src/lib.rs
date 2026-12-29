@@ -21,6 +21,9 @@ pub use akbuzat_core::dialog::{
     FileFilter, OpenFilesRequest, OpenFilesResult, PickDirectoryRequest, PickDirectoryResult,
     SaveFileRequest, SaveFileResult,
 };
+pub use akbuzat_core::launch::{
+    LaunchDispatchRequest, LaunchInfo, LaunchPayload, ProtocolRegistration, ProtocolStatus,
+};
 pub use akbuzat_core::notification::{Notification, NotificationAction};
 pub use akbuzat_core::shell::{
     OpenExternalRequest, OpenPathRequest, ShowItemInFolderRequest, TrashItemRequest,
@@ -125,6 +128,36 @@ mod tests {
             "dialogs.saveFile" => Ok(json!({ "canceled": false, "path": "/tmp/out.pdf" })),
             "shell.openExternal" | "shell.openPath" | "shell.showItemInFolder"
             | "shell.trashItem" => Ok(json!(true)),
+            "launch.info" => Ok(json!({
+                "app": params["app"].as_str().unwrap_or("myide"),
+                "instanceId": params["app"].as_str().unwrap_or("myide"),
+                "startedAt": 1700000000000u64,
+                "protocols": ["projector"],
+                "initial": {
+                    "id": "launch-1",
+                    "app": "myide",
+                    "coldStart": true,
+                    "receivedAt": 1700000000001u64,
+                    "url": "projector://open?path=/tmp/demo"
+                }
+            })),
+            "launch.isProtocolRegistered" => Ok(json!({
+                "app": params["app"].as_str().unwrap_or("myide"),
+                "scheme": params["scheme"],
+                "registered": true
+            })),
+            "launch.registerProtocol" | "launch.unregisterProtocol" => Ok(json!({
+                "id": params["id"],
+                "scheme": params["scheme"],
+                "registered": method == "launch.registerProtocol",
+                "changed": true
+            })),
+            "launch.dispatch" => Ok(json!({
+                "id": "launch-2",
+                "app": params["id"],
+                "coldStart": false,
+                "openedBrowser": false
+            })),
             "apps.list" => Ok(json!(["myide", "postgres"])),
             "desktop.install" | "desktop.uninstall" => Ok(json!({
                 "id": params["id"], "installed": method == "desktop.install", "changed": true
@@ -419,6 +452,34 @@ mod tests {
             .await
             .unwrap());
         assert!(client.shell_trash_item("/tmp/out.pdf").await.unwrap());
+        let launch_info = client.launch_info(None).await.unwrap();
+        assert_eq!(launch_info.app, "myide");
+        assert_eq!(launch_info.protocols, vec!["projector"]);
+        assert!(launch_info.initial.unwrap().cold_start);
+        assert!(client
+            .launch_is_protocol_registered("projector", None)
+            .await
+            .unwrap()
+            .registered);
+        assert!(client
+            .launch_register_protocol("myide", "projector")
+            .await
+            .unwrap()
+            .registered);
+        assert!(!client
+            .launch_unregister_protocol("myide", "projector")
+            .await
+            .unwrap()
+            .registered);
+        let dispatched = client
+            .launch_dispatch(&LaunchDispatchRequest {
+                id: "myide".into(),
+                url: Some("projector://open?path=/tmp/demo".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(dispatched["app"], "myide");
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
         assert!(client.desktop_install("myide").await.unwrap().installed);
         assert_eq!(client.apps_open("myide").await.unwrap().id, "myide");

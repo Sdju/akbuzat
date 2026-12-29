@@ -3,8 +3,8 @@
 use crate::api::{ui::session_cookie_token, Api, Caller, Principal};
 use akbuzat_core::{
     permissions::{
-        event_subscribe_scope, permissions_changed_topic, tray_action_topic,
-        PERMISSIONS_REQUESTED_TOPIC, SHORTCUTS_MANAGE, TRAY_MANAGE,
+        event_subscribe_scope, launch_received_topic, permissions_changed_topic, tray_action_topic,
+        LAUNCH_RECEIVE, PERMISSIONS_REQUESTED_TOPIC, SHORTCUTS_MANAGE, TRAY_MANAGE,
     },
     rpc::{
         event_notification, required_string, response_envelope, INVALID_REQUEST, PARSE_ERROR,
@@ -132,6 +132,12 @@ fn can_subscribe_topic(caller: &Caller<'_>, topic: &str) -> bool {
                 .app()
                 .is_some_and(|app| topic == permissions_changed_topic(app));
     }
+    let own_launch = caller
+        .app()
+        .is_some_and(|app| caller.allows(LAUNCH_RECEIVE) && topic == launch_received_topic(app));
+    if topic.starts_with("launch.received.") {
+        return own_launch;
+    }
     let own_shortcut = caller
         .app()
         .is_some_and(|app| caller.allows(SHORTCUTS_MANAGE) && topic == super::shortcuts::topic(app));
@@ -195,8 +201,19 @@ async fn stream(mut socket: WebSocket, api: Arc<Api>, token: String) {
         .and_then(|c| c.app().map(str::to_owned))
         .unwrap_or_default();
     let shortcut_topic = super::shortcuts::topic(&app);
+    let launch_topic = launch_received_topic(&app);
     loop {
         let value = tokio::select! {
+            launch = api.next_launch(&token, &app), if topics.contains(&launch_topic) => {
+                let Some(caller) = api.identify(&token) else {
+                    break;
+                };
+                if launch.is_none() || !can_subscribe_topic(&caller, &launch_topic) {
+                    topics.remove(&launch_topic);
+                    continue;
+                }
+                launch.as_ref().map(event_notification)
+            },
             action = api.next_shortcut(&token, &app), if topics.contains(&shortcut_topic) => {
                 let Some(action) = action else { break };
                 let Some(caller) = api.identify(&token) else {

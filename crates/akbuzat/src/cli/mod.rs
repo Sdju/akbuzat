@@ -7,6 +7,7 @@ mod context;
 mod daemon;
 mod dialogs;
 mod events;
+mod launch;
 mod lifecycle;
 mod meta;
 mod permissions;
@@ -261,6 +262,12 @@ pub enum RpcCommand {
         command: shell::ShellCommand,
     },
 
+    /// Inspect launch context, register custom URL schemes, or dispatch launch requests.
+    Launch {
+        #[command(subcommand)]
+        command: launch::LaunchCommand,
+    },
+
     /// Manage system tray icons and menus for applications.
     Tray {
         #[command(subcommand)]
@@ -435,6 +442,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Storage { command } => storage::run(command, ctx).await,
         RpcCommand::Dialogs { command } => dialogs::run(command, ctx).await,
         RpcCommand::Shell { command } => shell::run(command, ctx).await,
+        RpcCommand::Launch { command } => launch::run(command, ctx).await,
         RpcCommand::Tray { command } => tray::run(command, ctx).await,
         RpcCommand::Call(args) => meta::run_call(args, ctx).await,
     }

@@ -7,6 +7,7 @@ mod desktop;
 mod dialogs;
 mod dispatch;
 mod events;
+pub(crate) mod launch;
 pub(crate) mod notifications;
 mod permissions;
 mod remote;

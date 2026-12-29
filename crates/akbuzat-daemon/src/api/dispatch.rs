@@ -88,6 +88,11 @@ impl Api {
             }
             "shell.openExternal" | "shell.openPath" | "shell.showItemInFolder"
             | "shell.trashItem" => self.shell_rpc(caller, method, params).await,
+            "launch.info"
+            | "launch.isProtocolRegistered"
+            | "launch.registerProtocol"
+            | "launch.unregisterProtocol"
+            | "launch.dispatch" => self.launch_rpc(caller, method, params).await,
             "tray.list" => self.tray_list(caller),
             "tray.get" => self.tray_get(caller, params),
             "tray.set" => self.tray_set(caller, params),

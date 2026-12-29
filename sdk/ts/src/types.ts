@@ -425,6 +425,51 @@ export interface ShortcutActionEvent<T = unknown> {
   data: T | null
 }
 
+export interface LaunchPayload {
+  id: string
+  app: string
+  coldStart: boolean
+  receivedAt: number
+  url?: string
+  files?: string[]
+  args?: string[]
+}
+
+export interface LaunchInfo {
+  app: string
+  instanceId: string
+  startedAt: number
+  protocols: string[]
+  initial?: LaunchPayload
+}
+
+export interface LaunchDispatchParams {
+  id: string
+  url?: string
+  files?: string[]
+  args?: string[]
+}
+
+export interface LaunchDispatchResult {
+  id: string
+  app: string
+  coldStart: boolean
+  openedBrowser: boolean
+}
+
+export interface ProtocolRegistration {
+  id: string
+  scheme: string
+  registered: boolean
+  changed: boolean
+}
+
+export interface ProtocolStatus {
+  app: string
+  scheme: string
+  registered: boolean
+}
+
 export interface TrayActionEvent<T = unknown> {
   app: string
   kind: 'activate' | 'menu'

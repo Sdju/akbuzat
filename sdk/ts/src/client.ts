@@ -27,6 +27,10 @@ import type {
   ConfigReloadResult,
   EventMessage,
   HoldOptions,
+  LaunchDispatchParams,
+  LaunchDispatchResult,
+  LaunchInfo,
+  LaunchPayload,
   LeaseGrant,
   LeaseInfo,
   PairedClientSummary,
@@ -44,6 +48,8 @@ import type {
   OpenFilesResult,
   PickDirectoryOptions,
   PickDirectoryResult,
+  ProtocolRegistration,
+  ProtocolStatus,
   SaveFileOptions,
   SaveFileResult,
   ShortcutState,
@@ -367,6 +373,33 @@ export class AkbuzatClient implements Disposable {
     showItemInFolder: (path: string) =>
       this.rpc<boolean>('shell.showItemInFolder', { path }),
     trashItem: (path: string) => this.rpc<boolean>('shell.trashItem', { path }),
+  }
+
+  readonly launch = {
+    info: (app?: string) =>
+      this.rpc<LaunchInfo>('launch.info', app === undefined ? {} : { app }),
+    isProtocolRegistered: (scheme: string, app?: string) =>
+      this.rpc<ProtocolStatus>(
+        'launch.isProtocolRegistered',
+        app === undefined ? { scheme } : { scheme, app }
+      ),
+    registerProtocol: (id: string, scheme: string) =>
+      this.rpc<ProtocolRegistration>('launch.registerProtocol', { id, scheme }),
+    unregisterProtocol: (id: string, scheme: string) =>
+      this.rpc<ProtocolRegistration>('launch.unregisterProtocol', { id, scheme }),
+    dispatch: (params: LaunchDispatchParams) =>
+      this.rpc<LaunchDispatchResult>('launch.dispatch', params as unknown as Params),
+    onLaunch: (
+      handler: (payload: LaunchPayload) => void,
+      options?: SubscribeOptions
+    ): Promise<Subscription> => {
+      if (!this.appId) throw new AkbuzatConfigError('Missing AKBUZAT_APP_ID')
+      return this.events.subscribe<LaunchPayload>(
+        `launch.received.${this.appId}`,
+        (msg) => handler(msg.data),
+        options
+      )
+    },
   }
 
   readonly notifications = {

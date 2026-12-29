@@ -32,6 +32,8 @@ pub mod rpc_code {
     pub const DIALOGS_UNAVAILABLE: i32 = -32022;
     pub const DIALOG_BUSY: i32 = -32023;
     pub const SHELL_UNAVAILABLE: i32 = -32024;
+    pub const LAUNCH_UNAVAILABLE: i32 = -32025;
+    pub const PROTOCOL_CONFLICT: i32 = -32026;
 }
 
 /// Result alias using [`SdkError`].

@@ -410,6 +410,52 @@ class _AsyncShellNamespace:
         return await self._client.rpc("shell.trashItem", {"path": path})
 
 
+class _AsyncLaunchNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def info(self, *, app: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if app is not None:
+            params["app"] = app
+        return await self._client.rpc("launch.info", params)
+
+    async def is_protocol_registered(
+        self, scheme: str, *, app: str | None = None
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"scheme": scheme}
+        if app is not None:
+            params["app"] = app
+        return await self._client.rpc("launch.isProtocolRegistered", params)
+
+    async def register_protocol(self, app_id: str, scheme: str) -> dict[str, Any]:
+        return await self._client.rpc(
+            "launch.registerProtocol", {"id": app_id, "scheme": scheme}
+        )
+
+    async def unregister_protocol(self, app_id: str, scheme: str) -> dict[str, Any]:
+        return await self._client.rpc(
+            "launch.unregisterProtocol", {"id": app_id, "scheme": scheme}
+        )
+
+    async def dispatch(
+        self,
+        app_id: str,
+        *,
+        url: str | None = None,
+        files: list[str] | None = None,
+        args: list[str] | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"id": app_id}
+        if url is not None:
+            params["url"] = url
+        if files:
+            params["files"] = files
+        if args:
+            params["args"] = args
+        return await self._client.rpc("launch.dispatch", params)
+
+
 class _AsyncNotificationsNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -570,6 +616,7 @@ class AsyncAkbuzatClient:
         self.storage = _AsyncStorageNamespace(self)
         self.dialogs = _AsyncDialogsNamespace(self)
         self.shell = _AsyncShellNamespace(self)
+        self.launch = _AsyncLaunchNamespace(self)
         self.notifications = _AsyncNotificationsNamespace(self)
         self.permissions = _AsyncPermissionsNamespace(self)
         self.tray = _AsyncTrayNamespace(self)

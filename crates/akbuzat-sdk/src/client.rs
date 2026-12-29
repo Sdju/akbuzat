@@ -598,4 +598,71 @@ impl AkbuzatClient {
     pub async fn shell_trash_item(&self, path: &str) -> SdkResult<bool> {
         self.rpc("shell.trashItem", json!({ "path": path })).await
     }
+
+    // -----------------------------------------------------------------------
+    // Relaunch & Custom URL Protocols
+    // -----------------------------------------------------------------------
+
+    pub async fn launch_info(&self, app: Option<&str>) -> SdkResult<crate::LaunchInfo> {
+        let params = match app {
+            Some(id) => json!({ "app": id }),
+            None => json!({}),
+        };
+        self.rpc("launch.info", params).await
+    }
+
+    pub async fn launch_is_protocol_registered(
+        &self,
+        scheme: &str,
+        app: Option<&str>,
+    ) -> SdkResult<crate::ProtocolStatus> {
+        let mut params = json!({ "scheme": scheme });
+        if let Some(id) = app {
+            params["app"] = json!(id);
+        }
+        self.rpc("launch.isProtocolRegistered", params).await
+    }
+
+    pub async fn launch_register_protocol(
+        &self,
+        id: &str,
+        scheme: &str,
+    ) -> SdkResult<crate::ProtocolRegistration> {
+        self.rpc(
+            "launch.registerProtocol",
+            json!({ "id": id, "scheme": scheme }),
+        )
+        .await
+    }
+
+    pub async fn launch_unregister_protocol(
+        &self,
+        id: &str,
+        scheme: &str,
+    ) -> SdkResult<crate::ProtocolRegistration> {
+        self.rpc(
+            "launch.unregisterProtocol",
+            json!({ "id": id, "scheme": scheme }),
+        )
+        .await
+    }
+
+    pub async fn launch_dispatch(
+        &self,
+        request: &crate::LaunchDispatchRequest,
+    ) -> SdkResult<Value> {
+        self.rpc("launch.dispatch", serde_json::to_value(request)?)
+            .await
+    }
+
+    pub async fn launch_subscribe(&self) -> SdkResult<EventSubscription<crate::LaunchPayload>> {
+        let app = match self.app_id() {
+            Some(id) => id.to_owned(),
+            None => self.self_get().await?.app.ok_or_else(|| {
+                SdkError::Config("missing AKBUZAT_APP_ID for launch_subscribe".into())
+            })?,
+        };
+        self.events_subscribe(format!("launch.received.{app}"))
+            .await
+    }
 }

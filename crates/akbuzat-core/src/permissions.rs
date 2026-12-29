@@ -2,6 +2,7 @@
 
 pub const APPS_LIST: &str = "apps.list";
 pub const DIALOGS_OPEN: &str = "dialogs.open";
+pub const LAUNCH_RECEIVE: &str = "launch.receive";
 pub const LIFECYCLE_HOLD: &str = "lifecycle.hold";
 pub const NOTIFICATIONS_SHOW: &str = "notifications.show";
 pub const SECRETS_READ: &str = "secrets.read";
@@ -16,14 +17,20 @@ pub const STORAGE_APP_FOLDERS: &str = "storage.appFolders";
 pub const TRAY_MANAGE: &str = "tray.manage";
 pub const OPERATOR_SOURCE: &str = "@operator";
 pub const TRAY_SOURCE: &str = "@tray";
+pub const LAUNCH_SOURCE: &str = "@launch";
 pub const PERMISSIONS_REQUESTED_TOPIC: &str = "permissions.requested";
 
 pub fn permissions_changed_topic(app_id: &str) -> String {
     format!("permissions.changed.{app_id}")
 }
 
+pub fn launch_received_topic(app_id: &str) -> String {
+    format!("launch.received.{app_id}")
+}
+
 pub fn is_reserved_internal_topic(topic: &str) -> bool {
     topic == PERMISSIONS_REQUESTED_TOPIC
+        || topic.starts_with("launch.received.")
         || topic.starts_with("permissions.changed.")
         || topic.starts_with("shortcuts.action.")
         || topic.starts_with("tray.action.")
@@ -79,6 +86,7 @@ pub fn validate_permission_scope(scope: &str) -> bool {
             | "config.reload"
             | "dialogs.open"
             | "hub.config"
+            | "launch.receive"
             | "lifecycle.hold"
             | "notifications.show"
             | "secrets.read"
@@ -199,6 +207,7 @@ mod tests {
             "admin",
             "apps.list",
             "dialogs.open",
+            "launch.receive",
             "lifecycle.hold",
             "notifications.show",
             "secrets.read",
@@ -235,6 +244,7 @@ mod tests {
             "services..foo",
             "events.emit.",
             "events.emit.shortcuts.action.demo",
+            "events.subscribe.launch.received.demo",
             "events.subscribe.tray.action.demo",
             "events.emit.permissions.changed.demo",
             "events.subscribe.permissions.requested",

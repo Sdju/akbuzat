@@ -1,0 +1,24 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+root=$(mktemp -d '/tmp/ak-launch.XXXXXXXX')
+trap 'rm -rf -- "$root"' EXIT
+mkdir -p "$root/bin" "$root/home" "$root/data" "$root/config" "$root/cache" "$root/state"
+
+ln -s "${CARGO_TARGET_DIR:-$PWD/target}/debug/akbuzat" "$root/bin/akbuzat"
+
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export PATH="$root/bin:$PATH"
+export AKBUZAT_LAUNCH_TEST_BIN="$root/bin/akbuzat"
+export HOME="$root/home"
+export XDG_CURRENT_DESKTOP=KDE
+export XDG_CONFIG_DIRS="$root/config-system"
+export XDG_DATA_DIRS="$root/data-system"
+export XDG_DATA_HOME="$root/data"
+export XDG_CONFIG_HOME="$root/config"
+export XDG_CACHE_HOME="$root/cache"
+export XDG_STATE_HOME="$root/state"
+
+cargo test --locked -p akbuzat-daemon --lib launch_http_cli -- --ignored

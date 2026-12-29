@@ -7,6 +7,7 @@ pub mod crypto;
 pub mod dialog;
 pub mod domain;
 pub mod id;
+pub mod launch;
 pub mod mux;
 pub mod notification;
 pub mod peer;

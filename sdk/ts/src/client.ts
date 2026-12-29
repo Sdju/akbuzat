@@ -31,6 +31,9 @@ import type {
   LeaseInfo,
   PairedClientSummary,
   Params,
+  PermissionChangedEvent,
+  PermissionQueryResult,
+  PermissionRequestResult,
   SelfInfo,
   ServiceCallOptions,
   SubscribeOptions,
@@ -132,6 +135,32 @@ export class AkbuzatClient implements Disposable {
    */
   readonly self = {
     get: () => this.rpc<SelfInfo>('self.get'),
+  }
+
+  /**
+   * Application self-permission queries, dynamic requests, and change events (`permissions.*`).
+   */
+  readonly permissions = {
+    query: (name: string) => this.rpc<PermissionQueryResult>('permissions.query', { name }),
+    request: (name: string, options: { reason?: string } = {}) =>
+      this.rpc<PermissionRequestResult>(
+        'permissions.request',
+        options.reason === undefined ? { name } : { name, reason: options.reason }
+      ),
+    onChange: async (
+      handler: (event: PermissionChangedEvent) => void | Promise<void>,
+      options: SubscribeOptions = {}
+    ): Promise<Subscription> => {
+      const targetApp = this.appId ?? (await this.self.get()).app
+      if (!targetApp) {
+        throw new AkbuzatConfigError('Missing AKBUZAT_APP_ID for permissions.onChange')
+      }
+      return this.events.subscribe<PermissionChangedEvent>(
+        `permissions.changed.${targetApp}`,
+        (msg) => handler(msg.data),
+        options
+      )
+    },
   }
 
   /**

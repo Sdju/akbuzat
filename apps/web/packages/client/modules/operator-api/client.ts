@@ -279,10 +279,18 @@ export function subscribeOperatorEvents(
   };
 }
 
+export interface PendingPermissionRequest {
+  id: string;
+  name: string;
+  reason?: string;
+  createdAt: number;
+}
+
 export interface AppPermissions {
   id: string;
   revision: string;
   requested: string[];
+  pendingRequests?: PendingPermissionRequest[];
   approved: string[];
   effective: string[];
   launchChanged: boolean;
@@ -303,4 +311,9 @@ export function savePermissions(row: AppPermissions, selected: string[], confirm
     permissions: selected,
     confirmAdmin,
   });
+}
+
+export function denyPermissions(row: AppPermissions, permissions?: string[]) {
+  const { id, revision } = row;
+  return callOperatorRpc("permissions.deny", permissions?.length ? { id, revision, permissions } : { id, revision });
 }

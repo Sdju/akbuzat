@@ -40,48 +40,11 @@ impl Api {
                 "admin": caller.admin(),
                 "permissions": caller.permissions,
             })),
-            "permissions.list" | "permissions.grant" | "permissions.revoke" => {
-                if !matches!(caller.principal, super::Principal::Operator) {
-                    return Err(PERMISSION_DENIED);
-                }
-                let control = self
-                    .control
-                    .as_ref()
-                    .ok_or(akbuzat_core::rpc::INTERNAL_ERROR)?;
-                let _grant = if method == "permissions.list" {
-                    None
-                } else {
-                    let id = required_string(params, "id")?;
-                    let lock = self
-                        .sessions
-                        .read()
-                        .unwrap()
-                        .get(id)
-                        .map(|s| s.lock().unwrap().grant_lock.clone());
-                    match lock {
-                        Some(lock) => Some(lock.write_owned().await),
-                        None => None,
-                    }
-                };
-                let apps = control.config.read().unwrap().apps.clone();
-                let dir = control.runtime_dir.clone();
-                let operation = method.to_owned();
-                let input = params.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    crate::approvals::manage(&dir, &apps, &operation, &input)
-                })
-                .await
-                .map_err(|_| akbuzat_core::rpc::INTERNAL_ERROR)??;
-                if method != "permissions.list" {
-                    let id = required_string(params, "id")?;
-                    let instance = self.reg.read().unwrap().get(id).cloned();
-                    if let Some(instance) = instance {
-                        instance.lock().await.stop().await;
-                        self.shortcuts_changed.notify_one();
-                    }
-                }
-                Ok(result)
+            "permissions.list" | "permissions.grant" | "permissions.revoke" | "permissions.deny" => {
+                self.permissions_operator(caller, method, params).await
             }
+            "permissions.query" => self.permissions_query(caller, params),
+            "permissions.request" => self.permissions_request(caller, params),
             "clients.list" => self.clients_list(caller).await,
             "clients.pair" => self.clients_pair(caller, params).await,
             "clients.revoke" => self.clients_revoke(caller, params).await,
@@ -194,6 +157,7 @@ pub(super) mod tests {
             "permissions.list",
             "permissions.grant",
             "permissions.revoke",
+            "permissions.deny",
         ] {
             for principal in [&caller, &remote] {
                 assert_eq!(
@@ -201,6 +165,13 @@ pub(super) mod tests {
                     Err(PERMISSION_DENIED)
                 );
             }
+        }
+        for method in ["permissions.query", "permissions.request"] {
+            assert_eq!(
+                api.dispatch(&remote, method, &json!({"name": "tray.manage"}))
+                    .await,
+                Err(PERMISSION_DENIED)
+            );
         }
         for method in ["apps.open", "desktop.install", "desktop.uninstall"] {
             for principal in [&caller, &remote] {

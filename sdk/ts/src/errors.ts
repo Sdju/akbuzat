@@ -26,6 +26,7 @@ export const RpcErrorCode = {
   SECRETS_UNAVAILABLE: -32017,
   DESKTOP_UNAVAILABLE: -32018,
   DESKTOP_CONFLICT: -32019,
+  PERMISSION_REQUEST_LIMIT: -32020,
 } as const
 
 export type RpcErrorCodeValue = (typeof RpcErrorCode)[keyof typeof RpcErrorCode] | number

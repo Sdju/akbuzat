@@ -25,6 +25,28 @@ export interface SelfInfo {
   permissions: string[]
 }
 
+export type PermissionState = 'granted' | 'pending' | 'denied' | 'prompt'
+
+export interface PermissionQueryResult {
+  name: string
+  state: PermissionState
+  declared: boolean
+}
+
+export interface PermissionRequestResult {
+  id: string | null
+  name: string
+  status: 'granted' | 'pending'
+}
+
+export interface PermissionChangedEvent {
+  app: string
+  effective: string[]
+  granted: string[]
+  revoked: string[]
+  denied: string[]
+}
+
 // ---------------------------------------------------------------------------
 // Lifecycle Leases
 // ---------------------------------------------------------------------------

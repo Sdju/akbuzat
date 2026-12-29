@@ -28,6 +28,29 @@ pub struct SelfInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionQueryResult {
+    pub name: String,
+    pub state: String,
+    pub declared: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionRequestResult {
+    pub id: Option<String>,
+    pub name: String,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionChangedEvent {
+    pub app: String,
+    pub effective: Vec<String>,
+    pub granted: Vec<String>,
+    pub revoked: Vec<String>,
+    pub denied: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LeaseGrant {
     pub id: String,
     pub ttl: u64,

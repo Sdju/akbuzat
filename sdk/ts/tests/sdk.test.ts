@@ -237,6 +237,10 @@ async function startMockDaemon(expectedToken = 'test-token') {
         }
       case 'shortcuts.list':
         return []
+      case 'permissions.query':
+        return { name: params.name, state: 'prompt', declared: false }
+      case 'permissions.request':
+        return { id: 'req-1', name: params.name, status: 'pending' }
       case 'secrets.get':
         return params.name === 'key' ? 'fixture' : null
       case 'secrets.set':
@@ -428,6 +432,11 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       assert.deepEqual(await client.api.methods(), ['api.methods', 'self.get', 'apps.list'])
       assert.equal((await client.api.schema()).version, 1)
       assert.equal((await client.self.get()).app, 'myide')
+      assert.equal((await client.permissions.query('notifications.show')).state, 'prompt')
+      assert.equal(
+        (await client.permissions.request('notifications.show', { reason: 'Notify' })).status,
+        'pending'
+      )
       assert.deepEqual(await client.apps.list(), ['myide', 'postgres'])
       assert.equal((await client.desktop.install('myide')).installed, true)
       assert.equal((await client.apps.open('myide')).id, 'myide')

@@ -178,9 +178,33 @@ akbuzat permissions revoke dashboard
 
 | Метод | Параметры и результат |
 | --- | --- |
-| `permissions.list` | Возвращает массив записей с ID, параметрами запуска, `requested`, `approved`, `effective`, `launchChanged`, `changedFields` и `revision`. У удалённых приложений `launch` равен `null`. |
-| `permissions.grant` | Заменяет подтверждение для `id` непустым массивом `permissions`. Для `admin` передайте ID также в `confirmAdmin`. |
+| `permissions.list` | Возвращает массив записей с ID, параметрами запуска, `requested`, `pendingRequests`, `approved`, `effective`, `launchChanged`, `changedFields` и `revision`. У удалённых приложений `launch` равен `null`. |
+| `permissions.grant` | Заменяет подтверждение для `id` непустым массивом `permissions` (из TOML, активных `pendingRequests` или ранее одобренных). Для `admin` требуется запись в TOML и передача ID также в `confirmAdmin`. |
 | `permissions.revoke` | Отзывает у `id` права из массива `permissions`. Без массива отзывает всё. |
+| `permissions.deny` | Отклоняет активные динамические запросы приложения `id` (все или перечисленные в `permissions`) с проверкой `revision`. |
+
+Обычные изменения прав применяются к запущенному приложению **на лету** без остановки процесса: демон обновляет права текущей сессии, рассылает приложению событие `permissions.changed.<app_id>` и при отзыве сразу очищает активные ресурсы (подписки WebSocket, динамические хоткеи, динамический трей, канал уведомлений). Изменение `admin` или `launchChanged` по-прежнему останавливает экземпляр.
+
+#### Запрос прав приложением
+
+Запущенное приложение может проверять и запрашивать собственные права (кроме `admin`) через JSON-RPC, CLI и SDK. Оператор и клиенты Hub эти методы вызывать не могут; самостоятельная выдача прав невозможна.
+
+| Метод | Параметры | Результат |
+| --- | --- | --- |
+| `permissions.query` | `name` | `{ name, state, declared }`, где `state` — `"granted"`, `"pending"`, `"denied"` или `"prompt"` |
+| `permissions.request` | `name`, `reason?` | `{ id, name, status }`: сразу возвращает `"granted"` (если право уже есть) или `"pending"` (создаёт или дедуплицирует заявку для локальной панели; лимит 32 заявки, код `-32020`) |
+
+Приложение всегда может подписаться по WebSocket на собственную тему `permissions.changed.<app_id>` (в SDK — `permissions.onChange` / `permissions_subscribe_changes`) и получать `{ app, effective, granted, revoked, denied }` при одобрении, отзыве или отказе. После переподключения заново читайте актуальные права через `self.get`.
+
+```sh
+# Внутри приложения
+akbuzat permissions query notifications.show
+akbuzat permissions request notifications.show --reason "Показывать статус сборок"
+
+# В терминале оператора
+akbuzat permissions list
+akbuzat permissions deny myide notifications.show
+```
 
 При записи передайте `revision` из просмотренной записи. Ошибка `-32015` означает,
 что параметры запуска, запрос или подтверждение изменились. Получите список

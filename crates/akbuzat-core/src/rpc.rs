@@ -38,6 +38,7 @@ pub const DESKTOP_CONFLICT: RpcError = (
     -32019,
     "desktop entry or icon belongs to another installation or was modified",
 );
+pub const PERMISSION_REQUEST_LIMIT: RpcError = (-32020, "permission request limit reached");
 
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
@@ -47,6 +48,9 @@ pub const METHODS: &[(&str, &str)] = &[
     ("permissions.list", ""),
     ("permissions.grant", "id revision permissions confirmAdmin?"),
     ("permissions.revoke", "id revision permissions?"),
+    ("permissions.deny", "id revision permissions?"),
+    ("permissions.query", "name"),
+    ("permissions.request", "name reason?"),
     ("clients.list", ""),
     ("clients.pair", "id hub publicKey permissions?"),
     ("clients.revoke", "id"),

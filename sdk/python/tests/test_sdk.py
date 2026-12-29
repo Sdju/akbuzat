@@ -339,6 +339,10 @@ class MockDaemon:
             return ok({"app": params.get("app", "myide"), "active": True, "dynamic": True, "backend": "noop", "available": False, "tray": {"title": params.get("title", "My IDE")}})
         if method == "secrets.get":
             return ok("fixture" if params["name"] == "key" else None)
+        if method == "permissions.query":
+            return ok({"name": params["name"], "state": "prompt", "declared": False})
+        if method == "permissions.request":
+            return ok({"id": "req-1", "name": params["name"], "status": "pending"})
         if method == "secrets.set":
             return ok(params == {"name": "key", "value": "fixture"})
         if method in ("secrets.available", "secrets.delete"):
@@ -435,6 +439,8 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.secrets.delete("key") is True
         assert client.notifications.show("job", "Done", path="/jobs") is True
         assert client.notifications.close("job") is True
+        assert client.permissions.query("notifications.show")["state"] == "prompt"
+        assert client.permissions.request("notifications.show", reason="Notify")["status"] == "pending"
         tray_state = client.tray.set(
             title="My IDE",
             icon=tray_icon_from_png_bytes(b"\x89PNG"),

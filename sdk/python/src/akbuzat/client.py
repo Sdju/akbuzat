@@ -342,6 +342,29 @@ class _NotificationsNamespace:
         return self._client.rpc("notifications.close", {"id": id})
 
 
+class _PermissionsNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def query(self, name: str) -> dict[str, Any]:
+        return self._client.rpc("permissions.query", {"name": name})
+
+    def request(self, name: str, *, reason: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"name": name}
+        if reason is not None:
+            params["reason"] = reason
+        return self._client.rpc("permissions.request", params)
+
+    def subscribe_changes(self) -> Iterator[dict[str, Any]]:
+        target_app = self._client.app_id or self._client.self.get().get("app")
+        if not target_app:
+            raise AkbuzatConfigError("Missing AKBUZAT_APP_ID for permissions.subscribe_changes")
+        sub = self._client.events.subscribe(f"permissions.changed.{target_app}")
+        with sub:
+            for msg in sub:
+                yield msg["data"]
+
+
 class _TrayNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -473,6 +496,7 @@ class AkbuzatClient:
         self.events = _EventsNamespace(self)
         self.secrets = _SecretsNamespace(self)
         self.notifications = _NotificationsNamespace(self)
+        self.permissions = _PermissionsNamespace(self)
         self.tray = _TrayNamespace(self)
         self.clients = _ClientsNamespace(self)
 

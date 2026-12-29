@@ -9,6 +9,118 @@ pub const SHORTCUTS_MANAGE: &str = "shortcuts.manage";
 pub const TRAY_MANAGE: &str = "tray.manage";
 pub const OPERATOR_SOURCE: &str = "@operator";
 pub const TRAY_SOURCE: &str = "@tray";
+pub const PERMISSIONS_REQUESTED_TOPIC: &str = "permissions.requested";
+
+pub fn permissions_changed_topic(app_id: &str) -> String {
+    format!("permissions.changed.{app_id}")
+}
+
+pub fn is_reserved_internal_topic(topic: &str) -> bool {
+    topic == PERMISSIONS_REQUESTED_TOPIC
+        || topic.starts_with("permissions.changed.")
+        || topic.starts_with("shortcuts.action.")
+        || topic.starts_with("tray.action.")
+}
+
+fn valid_topic_name(topic: &str) -> bool {
+    !topic.is_empty()
+        && topic.len() <= 200
+        && !topic.bytes().any(|b| b <= 0x20 || b == 0x7f)
+        && !is_reserved_internal_topic(topic)
+}
+
+fn valid_service_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 200
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+}
+
+pub fn is_wildcard_target_prefix(prefix: &str) -> bool {
+    matches!(
+        prefix,
+        "apps.get"
+            | "apps.start"
+            | "apps.stop"
+            | "apps.logs"
+            | "apps.remove"
+            | "autostart.set"
+            | "tray.get"
+            | "lifecycle.list"
+            | "clients.qr"
+            | "clients.revoke"
+    )
+}
+
+pub fn validate_permission_scope(scope: &str) -> bool {
+    if scope.is_empty() || scope.len() > 256 || scope.bytes().any(|b| b <= 0x20 || b == 0x7f) {
+        return false;
+    }
+    if matches!(
+        scope,
+        "admin"
+            | "apps.list"
+            | "apps.add"
+            | "autostart.status"
+            | "autostart.run"
+            | "clients.list"
+            | "clients.pair"
+            | "config.reload"
+            | "hub.config"
+            | "lifecycle.hold"
+            | "notifications.show"
+            | "secrets.read"
+            | "secrets.write"
+            | "shortcuts.manage"
+            | "tray.manage"
+            | "tray.list"
+    ) {
+        return true;
+    }
+    if let Some(method) = scope.strip_prefix("services.") {
+        return valid_service_name(method);
+    }
+    if let Some(topic) = scope.strip_prefix("events.emit.") {
+        return valid_topic_name(topic);
+    }
+    if let Some(topic) = scope.strip_prefix("events.subscribe.") {
+        return valid_topic_name(topic);
+    }
+    if let Some((prefix, target)) = scope.rsplit_once('.') {
+        if is_wildcard_target_prefix(prefix) {
+            return target == "*" || crate::id::valid_id(target);
+        }
+        if prefix == "apps.proxy" {
+            return crate::id::valid_id(target);
+        }
+    }
+    false
+}
+
+pub fn is_app_requestable_scope(scope: &str) -> bool {
+    scope != "admin" && validate_permission_scope(scope)
+}
+
+pub fn scope_matches(granted: &str, requested: &str) -> bool {
+    if granted == "admin" || granted == requested {
+        return true;
+    }
+    if let Some(prefix) = granted.strip_suffix(".*") {
+        if is_wildcard_target_prefix(prefix) {
+            if let Some(target) = requested
+                .strip_prefix(prefix)
+                .and_then(|rest| rest.strip_prefix('.'))
+            {
+                return crate::id::valid_id(target);
+            }
+        }
+    }
+    false
+}
 
 pub fn is_remote_rpc_method_allowed(method: &str) -> bool {
     matches!(
@@ -61,4 +173,65 @@ pub fn remote_event_subscribe_scope(source: &str, topic: &str) -> String {
 
 pub fn tray_action_topic(app_id: &str) -> String {
     format!("tray.action.{app_id}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_scopes_and_rejects_reserved_or_admin_requests() {
+        for valid in [
+            "admin",
+            "apps.list",
+            "lifecycle.hold",
+            "notifications.show",
+            "secrets.read",
+            "secrets.write",
+            "shortcuts.manage",
+            "tray.manage",
+            "apps.get.worker",
+            "apps.get.*",
+            "clients.qr.phone",
+            "services.echo.copy",
+            "events.emit.demo.done",
+            "events.subscribe.demo.done",
+        ] {
+            assert!(validate_permission_scope(valid), "expected valid: {valid}");
+        }
+        assert!(!is_app_requestable_scope("admin"));
+        assert!(is_app_requestable_scope("notifications.show"));
+
+        for invalid in [
+            "",
+            " ",
+            "*",
+            "apps.*",
+            "unknown.scope",
+            "apps.get.BadId",
+            "apps.get.a.b",
+            "services.",
+            "services..foo",
+            "events.emit.",
+            "events.emit.shortcuts.action.demo",
+            "events.subscribe.tray.action.demo",
+            "events.emit.permissions.changed.demo",
+            "events.subscribe.permissions.requested",
+        ] {
+            assert!(
+                !validate_permission_scope(invalid),
+                "expected invalid: {invalid}"
+            );
+        }
+    }
+
+    #[test]
+    fn scope_matching_handles_exact_wildcard_and_admin() {
+        assert!(scope_matches("admin", "tray.manage"));
+        assert!(scope_matches("tray.manage", "tray.manage"));
+        assert!(scope_matches("apps.get.*", "apps.get.worker"));
+        assert!(!scope_matches("apps.get.*", "apps.get.bad.id"));
+        assert!(!scope_matches("apps.get.*", "apps.stop.worker"));
+        assert!(!scope_matches("tray.manage", "shortcuts.manage"));
+    }
 }

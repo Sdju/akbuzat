@@ -280,6 +280,28 @@ pub async fn execute(cli: Cli) -> Result<()> {
     };
 
     match cli.command {
+        Command::Permissions {
+            action: permissions::Action::Query { name },
+        } => {
+            let result = OperatorClient::load(&config)?
+                .call("permissions.query", serde_json::json!({ "name": name }))
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            Ok(())
+        }
+        Command::Permissions {
+            action: permissions::Action::Request { name, reason },
+        } => {
+            let mut params = serde_json::json!({ "name": name });
+            if let Some(reason) = reason {
+                params["reason"] = serde_json::json!(reason);
+            }
+            let result = OperatorClient::load(&config)?
+                .call("permissions.request", params)
+                .await?;
+            println!("{}", serde_json::to_string_pretty(&result)?);
+            Ok(())
+        }
         Command::Permissions { .. } | Command::OperatorToken
             if config.token.is_some()
                 || config.api.is_some()

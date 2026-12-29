@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from "vue";
 import { AkbuzatRpcError } from "@akbuzat/core/modules/protocol/index.ts";
-import { listPairedClients, savePermissions, type AppPermissions } from "../operator-api/index.ts";
+import {
+  denyPermissions,
+  listPairedClients,
+  savePermissions,
+  type AppPermissions,
+} from "../operator-api/index.ts";
 import { UiInline } from "../ui/UiInline/index.ts";
 import { UiBadge } from "../ui/UiBadge/index.ts";
 import { UiHint } from "../ui/UiHint/index.ts";
@@ -38,6 +43,10 @@ const captions: Record<string, string> = {
   "hub.config": "Настройки Hub",
   "events.emit": "Публикация событий",
   "events.subscribe": "Подписка на события",
+  "notifications.show": "Системные уведомления",
+  "secrets.read": "Чтение секретов",
+  "secrets.write": "Запись секретов",
+  "shortcuts.manage": "Глобальные сочетания",
 };
 function title(scope: string) {
   return scope.startsWith("services.")
@@ -67,6 +76,14 @@ onMounted(async () => {
     }
   }
 });
+const pendingRequests = computed(() => props.row.pendingRequests ?? []);
+const allScopes = computed(() => [
+  ...new Set([
+    ...props.row.requested,
+    ...pendingRequests.value.map((r) => r.name),
+    ...props.row.approved,
+  ]),
+]);
 const dirty = computed(
   () =>
     props.row.launchChanged ||
@@ -89,15 +106,32 @@ async function save(scopes: string[]) {
       `Администратор сможет запускать произвольные команды от имени пользователя демона. Для подтверждения введите «${props.row.id}».`,
     );
     if (confirmAdmin !== props.row.id) return;
-  } else if (
-    !scopes.length &&
-    !window.confirm(`Отозвать все права «${props.row.id}» и остановить приложение?`)
-  )
-    return;
+  } else if (!scopes.length && !window.confirm(`Отозвать все права «${props.row.id}»?`)) return;
   busy.value = true;
   error.value = "";
   try {
     await savePermissions(props.row, scopes, confirmAdmin);
+    emit("refresh");
+  } catch (err) {
+    error.value =
+      err instanceof AkbuzatRpcError && err.code === -32015
+        ? "Настройки изменились. Обновите данные и проверьте выбор ещё раз."
+        : err instanceof Error
+          ? err.message
+          : String(err);
+  } finally {
+    busy.value = false;
+  }
+}
+async function approveRequest(name: string) {
+  const next = [...new Set([...props.row.effective, name])];
+  await save(next);
+}
+async function denyRequest(name?: string) {
+  busy.value = true;
+  error.value = "";
+  try {
+    await denyPermissions(props.row, name ? [name] : undefined);
     emit("refresh");
   } catch (err) {
     error.value =
@@ -130,11 +164,36 @@ async function save(scopes: string[]) {
       <UiJsonView :value="row.launch" />
     </details>
     <UiHint v-if="row.approved.length">Подтверждено ранее · {{ row.approved.join(", ") }}</UiHint>
-    <UiHint v-if="!row.requested.length"
-      >Приложение не запросило прав. Добавьте permissions в akbuzat.toml и перезагрузите
-      конфигурацию.</UiHint
+    <div v-if="pendingRequests.length" class="pending-requests">
+      <strong>Запросы от работающего приложения</strong>
+      <div v-for="req in pendingRequests" :key="req.id" class="scope">
+        <UiInline justify="between" wrap>
+          <span>
+            {{ title(req.name) }}
+            <code>{{ req.name }}</code>
+            <UiHint v-if="req.reason">{{ req.reason }}</UiHint>
+          </span>
+          <UiInline :gap="2">
+            <UiButton
+              size="sm"
+              appearance="solid"
+              tone="accent"
+              :disabled="busy"
+              @click="approveRequest(req.name)"
+              >Одобрить</UiButton
+            >
+            <UiButton size="sm" tone="danger" :disabled="busy" @click="denyRequest(req.name)"
+              >Отклонить</UiButton
+            >
+          </UiInline>
+        </UiInline>
+      </div>
+    </div>
+    <UiHint v-if="!allScopes.length"
+      >Приложение не запросило прав. Добавьте permissions в akbuzat.toml или дождитесь запроса от
+      приложения.</UiHint
     >
-    <div v-for="scope in [...new Set(row.requested)]" :key="scope" class="scope">
+    <div v-for="scope in allScopes" :key="scope" class="scope">
       <label>
         <input
           type="checkbox"
@@ -176,10 +235,10 @@ async function save(scopes: string[]) {
       клиентов.</UiMessage
     >
     <UiMessage v-if="error" tone="danger">{{ error }}</UiMessage>
-    <template v-if="row.requested.length || row.approved.length">
+    <template v-if="allScopes.length">
       <UiHint
-        >Сохранение заменит весь набор прав и остановит приложение. Новые права вступят в силу при
-        следующем запуске.</UiHint
+        >Обычные права применяются на лету без остановки процесса. Изменение admin останавливает
+        экземпляр.</UiHint
       >
       <UiInline wrap>
         <UiButton

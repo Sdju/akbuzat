@@ -43,11 +43,13 @@ const emit = defineEmits<{
 
 const showHoldForm = ref(false);
 const showPermissions = ref(false);
-const pending = computed(
-  () =>
+const pending = computed(() => {
+  const declared =
     props.permissions?.requested.filter((p) => !props.permissions?.effective.includes(p)).length ??
-    0,
-);
+    0;
+  const dynamic = props.permissions?.pendingRequests?.length ?? 0;
+  return declared + dynamic;
+});
 const showLogs = ref(false);
 const holdReason = ref("Операторское удержание");
 const holdTtl = ref("300");

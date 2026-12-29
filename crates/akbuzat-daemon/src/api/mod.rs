@@ -7,6 +7,7 @@ mod desktop;
 mod dispatch;
 mod events;
 pub(crate) mod notifications;
+mod permissions;
 mod remote;
 mod remote_proxy;
 mod secrets;

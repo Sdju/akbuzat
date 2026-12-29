@@ -84,6 +84,16 @@ mod tests {
                 "admin": false,
                 "permissions": ["lifecycle.hold", "tray.manage"]
             })),
+            "permissions.query" => Ok(json!({
+                "name": params["name"],
+                "state": "prompt",
+                "declared": false
+            })),
+            "permissions.request" => Ok(json!({
+                "id": "req-1",
+                "name": params["name"],
+                "status": "pending"
+            })),
             "apps.list" => Ok(json!(["myide", "postgres"])),
             "desktop.install" | "desktop.uninstall" => Ok(json!({
                 "id": params["id"], "installed": method == "desktop.install", "changed": true
@@ -305,6 +315,22 @@ mod tests {
         assert_eq!(
             client.self_get().await.unwrap().app.as_deref(),
             Some("myide")
+        );
+        assert_eq!(
+            client
+                .permissions_query("notifications.show")
+                .await
+                .unwrap()
+                .state,
+            "prompt"
+        );
+        assert_eq!(
+            client
+                .permissions_request("notifications.show", Some("Build done"))
+                .await
+                .unwrap()
+                .status,
+            "pending"
         );
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
         assert!(client.desktop_install("myide").await.unwrap().installed);

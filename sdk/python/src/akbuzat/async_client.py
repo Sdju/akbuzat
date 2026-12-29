@@ -337,6 +337,29 @@ class _AsyncNotificationsNamespace:
         return await self._client.rpc("notifications.close", {"id": id})
 
 
+class _AsyncPermissionsNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def query(self, name: str) -> dict[str, Any]:
+        return await self._client.rpc("permissions.query", {"name": name})
+
+    async def request(self, name: str, *, reason: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"name": name}
+        if reason is not None:
+            params["reason"] = reason
+        return await self._client.rpc("permissions.request", params)
+
+    async def subscribe_changes(self) -> AsyncIterator[dict[str, Any]]:
+        target_app = self._client.app_id or (await self._client.self.get()).get("app")
+        if not target_app:
+            raise AkbuzatConfigError("Missing AKBUZAT_APP_ID for permissions.subscribe_changes")
+        sub = await self._client.events.subscribe(f"permissions.changed.{target_app}")
+        async with sub:
+            async for msg in sub:
+                yield msg["data"]
+
+
 class _AsyncTrayNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -458,6 +481,7 @@ class AsyncAkbuzatClient:
         self.events = _AsyncEventsNamespace(self)
         self.secrets = _AsyncSecretsNamespace(self)
         self.notifications = _AsyncNotificationsNamespace(self)
+        self.permissions = _AsyncPermissionsNamespace(self)
         self.tray = _AsyncTrayNamespace(self)
         self.clients = _AsyncClientsNamespace(self)
 

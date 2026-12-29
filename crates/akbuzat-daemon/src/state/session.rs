@@ -1,5 +1,6 @@
 //! Per-instance runtime session, token generation scoping, and lifecycle leases.
 
+use crate::approvals::PendingPermissionRequest;
 use akbuzat_core::{
     crypto::token,
     rpc::{
@@ -9,7 +10,7 @@ use akbuzat_core::{
 };
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -26,6 +27,8 @@ pub struct Session {
     pub secret_scope: Option<String>,
     pub token: Option<String>,
     pub permissions: Vec<String>,
+    pub pending_permission_requests: Vec<PendingPermissionRequest>,
+    pub denied_permissions: HashSet<String>,
     leases: HashMap<String, Lease>,
     pub calls: usize,
     remote_until: Option<Instant>,
@@ -45,6 +48,8 @@ impl Session {
         self.notifications.take();
         self.secret_scope = None;
         self.token = None;
+        self.pending_permission_requests.clear();
+        self.denied_permissions.clear();
         self.leases.clear();
         self.calls = 0;
         self.remote_until = None;

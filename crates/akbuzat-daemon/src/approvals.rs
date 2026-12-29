@@ -3,9 +3,19 @@ mod manage;
 use crate::config::AppConfig;
 use akbuzat_core::Result;
 use akbuzat_credentials::{fingerprint, load_grants};
-pub use manage::manage;
+pub use manage::{check_revision, manage, manage_with_pending};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingPermissionRequest {
+    pub id: String,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    pub created_at: u64,
+}
 
 pub type Approvals = BTreeMap<String, Approval>;
 
@@ -78,7 +88,10 @@ impl Approval {
         }
         self.permissions
             .iter()
-            .filter(|p| manage::requested(app, p))
+            .filter(|p| {
+                akbuzat_core::permissions::validate_permission_scope(p)
+                    && (p.as_str() != "admin" || app.permissions.iter().any(|r| r == "admin"))
+            })
             .cloned()
             .collect()
     }
@@ -172,13 +185,21 @@ mod tests {
     }
 
     #[test]
-    fn approval_is_bound_to_launch_and_only_permits_requested_subset() {
+    fn approval_is_bound_to_launch_and_protects_admin() {
         let mut app: AppConfig =
             toml::from_str("id='demo'\nargv=['demo']\npermissions=['apps.list','tray.manage']")
                 .unwrap();
-        let approval = Approval::new(&app).unwrap();
-        app.permissions = vec!["admin".into(), "apps.list".into()];
-        assert_eq!(approval.effective(&app), ["apps.list"]);
+        let mut approval = Approval::new(&app).unwrap();
+        approval.permissions = vec!["admin".into(), "apps.list".into(), "notifications.show".into()];
+        assert_eq!(
+            approval.effective(&app),
+            ["apps.list", "notifications.show"]
+        );
+        app.permissions.push("admin".into());
+        assert_eq!(
+            approval.effective(&app),
+            ["admin", "apps.list", "notifications.show"]
+        );
         app.argv.push("--new".into());
         assert!(approval.effective(&app).is_empty());
         app.argv.pop();

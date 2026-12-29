@@ -9,7 +9,8 @@ use crate::{
         ApiMethodDescription, ApiSchema, AppAddResult, AppLogsResponse, AppRemoveResult, AppStatus,
         AutostartRunResult, AutostartSetParams, AutostartSetResult, AutostartStatus,
         ClientPairResult, ClientQrResult, ConfigReloadResult, LeaseGrant, LeaseInfo,
-        PairedClientSummary, SelfInfo, TrayActionEvent, TrayListResponse, TraySpec, TrayState,
+        PairedClientSummary, PermissionChangedEvent, PermissionQueryResult,
+        PermissionRequestResult, SelfInfo, TrayActionEvent, TrayListResponse, TraySpec, TrayState,
     },
 };
 use serde::de::DeserializeOwned;
@@ -406,6 +407,39 @@ impl AkbuzatClient {
 
     pub async fn notifications_close(&self, id: &str) -> SdkResult<bool> {
         self.rpc("notifications.close", json!({"id":id})).await
+    }
+
+    // -----------------------------------------------------------------------
+    // Application Permissions
+    // -----------------------------------------------------------------------
+
+    pub async fn permissions_query(&self, name: &str) -> SdkResult<PermissionQueryResult> {
+        self.rpc("permissions.query", json!({ "name": name })).await
+    }
+
+    pub async fn permissions_request(
+        &self,
+        name: &str,
+        reason: Option<&str>,
+    ) -> SdkResult<PermissionRequestResult> {
+        let mut params = json!({ "name": name });
+        if let Some(reason) = reason {
+            params["reason"] = json!(reason);
+        }
+        self.rpc("permissions.request", params).await
+    }
+
+    pub async fn permissions_subscribe_changes(
+        &self,
+    ) -> SdkResult<EventSubscription<PermissionChangedEvent>> {
+        let app = match self.app_id() {
+            Some(id) => id.to_owned(),
+            None => self.self_get().await?.app.ok_or_else(|| {
+                SdkError::Config("missing AKBUZAT_APP_ID for permissions.onChange".into())
+            })?,
+        };
+        self.events_subscribe(format!("permissions.changed.{app}"))
+            .await
     }
 
     // -----------------------------------------------------------------------

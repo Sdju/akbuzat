@@ -577,4 +577,25 @@ impl AkbuzatClient {
         self.rpc("dialogs.saveFile", serde_json::to_value(request)?)
             .await
     }
+
+    // -----------------------------------------------------------------------
+    // Host Shell Actions
+    // -----------------------------------------------------------------------
+
+    pub async fn shell_open_external(&self, url: &str) -> SdkResult<bool> {
+        self.rpc("shell.openExternal", json!({ "url": url })).await
+    }
+
+    pub async fn shell_open_path(&self, path: &str) -> SdkResult<bool> {
+        self.rpc("shell.openPath", json!({ "path": path })).await
+    }
+
+    pub async fn shell_show_item_in_folder(&self, path: &str) -> SdkResult<bool> {
+        self.rpc("shell.showItemInFolder", json!({ "path": path }))
+            .await
+    }
+
+    pub async fn shell_trash_item(&self, path: &str) -> SdkResult<bool> {
+        self.rpc("shell.trashItem", json!({ "path": path })).await
+    }
 }

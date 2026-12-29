@@ -125,6 +125,10 @@ permissions = [
 | `storage.userFolders` | Чтение путей стандартных пользовательских папок хоста (`downloads`, `documents`, `desktop`) |
 | `storage.appFolders` | Получение и создание постоянных каталогов своего приложения (`data`, `config`, `cache`, `logs`) |
 | `dialogs.open` | Открытие нативных диалогов выбора папки, файлов и сохранения на рабочем столе хоста |
+| `shell.openExternal` | Открытие внешних ссылок разрешённых схем в системном обработчике хоста |
+| `shell.openPath` | Открытие разрешённых файлов и каталогов хоста в приложении по умолчанию |
+| `shell.showItemInFolder` | Показ и выделение разрешённого файла или каталога в файловом менеджере хоста |
+| `shell.trashItem` | Перемещение разрешённого файла или каталога в системную корзину хоста |
 | `notifications.show` | Показ, замена и закрытие уведомлений текущего запуска приложения |
 | `shortcuts.manage` | Регистрация сочетаний и получение событий своего приложения |
 | `tray.manage` | Чтение, изменение и сброс своего меню, подписка на свои действия |
@@ -435,6 +439,76 @@ akbuzat dialogs save-file --default-name "report.pdf" --filter "PDF=pdf"
 
 Сквозную проверку XDG Desktop Portal, CLI-fallback, пробелов/Unicode, конкурентных
 вызовов и отмены при остановке приложения запускает `tests/api/dialogs`.
+
+## Открытие ссылок и файлов
+
+Запущенное локальное приложение с соответствующим правом `shell.*` может
+открывать внешние ссылки, открывать разрешённые файлы/каталоги в приложении по
+умолчанию, показывать их в файловом менеджере и перемещать в системную корзину.
+Оператор и удалённые клиенты Hub вызывать эти методы не могут.
+
+| Метод | Параметры | Право | Назначение |
+| --- | --- | --- | --- |
+| `shell.openExternal` | `url` | `shell.openExternal` | Открыть внешнюю ссылку разрешённой схемы (`https`, `http`, `mailto` + `[apps.shell].allowed_schemes`) |
+| `shell.openPath` | `path` | `shell.openPath` | Открыть разрешённый файл или каталог хоста в приложении по умолчанию |
+| `shell.showItemInFolder` | `path` | `shell.showItemInFolder` | Выделить разрешённый файл или каталог в файловом менеджере хоста |
+| `shell.trashItem` | `path` | `shell.trashItem` | Переместить разрешённый файл или каталог в системную корзину хоста |
+
+Все методы возвращают `true` при успешном выполнении.
+
+- **Разрешённые пути и защита от symlink.** Для `shell.openPath`,
+  `shell.showItemInFolder` и `shell.trashItem` путь должен быть абсолютным,
+  существовать на хосте и после `canonicalize` находиться внутри одного из
+  разрешённых источников:
+  1. постоянных каталогов самого приложения (`storage.getAppFolder`: `data`, `config`, `cache`, `logs`);
+  2. путей, выбранных пользователем через `dialogs.*` в текущем запуске приложения (`pickDirectory` разрешает каталог и его содержимое, `openFiles` и `saveFile` — конкретный файл);
+  3. каталогов из `[apps.shell] allowed_paths` в `akbuzat.toml`.
+  Выход за пределы разрешённых каталогов (в том числе через символическую ссылку)
+  возвращает `-32001` (`permission denied`). Корневые каталоги самого приложения
+  нельзя отправить в корзину. В пути от базового каталога хранилища до
+  каталога приложения символические ссылки запрещены, как и в `storage`.
+  Если сам объект для `trashItem` — символическая ссылка, метод возвращает
+  `-32001`, сохраняя и ссылку, и её цель.
+- **Блокировка исполняемых файлов.** `shell.openPath` запрещает (`-32001`)
+  обычные файлы с исполняемым битом (`+x` на Unix) и файлы с исполняемыми или
+  лаунчерными расширениями (`.desktop`, `.sh`, `.appimage`, `.exe`, `.bat`,
+  `.cmd`, `.ps1`, `.app` и т. д.). Каталоги открывать разрешено.
+- **Схемы URL.** `shell.openExternal` по умолчанию принимает только `https`,
+  `http` и `mailto`. Дополнительные схемы (кроме `file`, `javascript`, `data` и
+  других опасных) можно разрешить в `[apps.shell] allowed_schemes`. Неизвестная
+  или запрещённая схема возвращает `-32602` (`invalid params`).
+- **Бэкенды Linux и ошибки.** `openExternal` и `openPath` вызывают `xdg-open`
+  напрямую без оболочки; `showItemInFolder` обращается к D-Bus
+  `org.freedesktop.FileManager1.ShowItems` с fallback на `xdg-open` родительского
+  каталога; `trashItem` использует `gio trash` с fallback на спецификацию XDG
+  Trash (`$XDG_DATA_HOME/Trash`) и не требует графической сессии. При отсутствии
+  графической сессии (для открытия/показа), отсутствии обработчика, ошибке
+  корзины, `AKBUZAT_NO_SHELL=1` или на неподдерживаемой ОС возвращается `-32024`
+  (`shell action unavailable`). Если за две секунды `xdg-open` не подтвердил
+  запуск успешным завершением, метод также вернёт `-32024`. Обработчик может
+  продолжить работу, поэтому повторный вызов может открыть второе окно.
+
+```toml
+[[apps]]
+id = "myide"
+argv = ["node", "server.mjs", "{port}"]
+permissions = ["shell.openExternal", "shell.openPath", "shell.showItemInFolder", "shell.trashItem"]
+
+[apps.shell]
+allowed_paths = ["/home/user/projects"]
+allowed_schemes = ["vscode"]
+```
+
+```sh
+akbuzat shell open-external "https://example.com"
+akbuzat shell open-path /home/user/projects/report.pdf
+akbuzat shell show-item-in-folder /home/user/projects/report.pdf
+akbuzat shell trash-item /home/user/projects/old-report.pdf
+```
+
+Сквозную проверку прав, разрешённых каталогов, symlink, исполняемых файлов,
+схем URL, отсутствующего обработчика и восстановления из корзины выполняет
+`tests/api/shell`.
 
 ## Установка в системное меню
 

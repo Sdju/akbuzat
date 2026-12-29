@@ -86,6 +86,8 @@ impl Api {
             "dialogs.pickDirectory" | "dialogs.openFiles" | "dialogs.saveFile" => {
                 self.dialogs_rpc(caller, method, params).await
             }
+            "shell.openExternal" | "shell.openPath" | "shell.showItemInFolder"
+            | "shell.trashItem" => self.shell_rpc(caller, method, params).await,
             "tray.list" => self.tray_list(caller),
             "tray.get" => self.tray_get(caller, params),
             "tray.set" => self.tray_set(caller, params),

@@ -496,3 +496,22 @@ async fn dialogs_cli_fallback_stub() -> akbuzat_core::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn stale_dialog_cannot_grant_paths_to_another_run() {
+    let (_, session) = test_api(&[DIALOGS_OPEN]);
+    let slot = DialogSlotGuard {
+        session: session.clone(),
+        dialog_id: 1,
+    };
+    let record = || slot.record_paths("app-secret", vec!["/tmp/project".into()], true);
+    session.lock().unwrap().dialog_cancel = Some((2, tokio::sync::oneshot::channel().0));
+    assert_eq!(record(), Err(PERMISSION_DENIED));
+    {
+        let mut guard = session.lock().unwrap();
+        guard.dialog_cancel = Some((1, tokio::sync::oneshot::channel().0));
+        guard.token = Some("new-run".into());
+    }
+    assert_eq!(record(), Err(PERMISSION_DENIED));
+    assert!(session.lock().unwrap().dialog_granted_paths.is_empty());
+}

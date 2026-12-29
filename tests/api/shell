@@ -1,0 +1,33 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+root=$(mktemp -d '/tmp/ak-shell.XXXXXXXX')
+trap 'rm -rf -- "$root"' EXIT
+mkdir -p "$root/bin" "$root/home" "$root/data" "$root/config" "$root/cache" "$root/state"
+
+cat >"$root/bin/xdg-open" <<SH
+#!/bin/sh
+printf '%s\n' "\$1" >> "$root/xdg-open.log"
+exit 0
+SH
+chmod +x "$root/bin/xdg-open"
+
+# Provide only stubbed xdg-open + akbuzat binary (no real gio) so XDG Trash fallback is deterministic.
+ln -s "${CARGO_TARGET_DIR:-$PWD/target}/debug/akbuzat" "$root/bin/akbuzat"
+
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export HOME="$root/home"
+export XDG_DATA_HOME="$root/data"
+export XDG_CONFIG_HOME="$root/config"
+export XDG_CACHE_HOME="$root/cache"
+export XDG_STATE_HOME="$root/state"
+export DISPLAY=":99"
+unset WAYLAND_DISPLAY AKBUZAT_NO_SHELL
+export AKBUZAT_SHELL_TEST_BIN="$root/bin"
+export DBUS_SESSION_BUS_ADDRESS="unix:path=$root/no-session-bus"
+
+cargo test --locked -p akbuzat-daemon --lib shell_http_cli -- --ignored
+grep -Fx 'https://example.com/ok' "$root/xdg-open.log"
+grep -Fx 'mailto:ops@example.com' "$root/xdg-open.log"

@@ -393,6 +393,23 @@ class _AsyncDialogsNamespace:
         return await self._client.rpc("dialogs.saveFile", params)
 
 
+class _AsyncShellNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def open_external(self, url: str) -> bool:
+        return await self._client.rpc("shell.openExternal", {"url": url})
+
+    async def open_path(self, path: str) -> bool:
+        return await self._client.rpc("shell.openPath", {"path": path})
+
+    async def show_item_in_folder(self, path: str) -> bool:
+        return await self._client.rpc("shell.showItemInFolder", {"path": path})
+
+    async def trash_item(self, path: str) -> bool:
+        return await self._client.rpc("shell.trashItem", {"path": path})
+
+
 class _AsyncNotificationsNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -552,6 +569,7 @@ class AsyncAkbuzatClient:
         self.secrets = _AsyncSecretsNamespace(self)
         self.storage = _AsyncStorageNamespace(self)
         self.dialogs = _AsyncDialogsNamespace(self)
+        self.shell = _AsyncShellNamespace(self)
         self.notifications = _AsyncNotificationsNamespace(self)
         self.permissions = _AsyncPermissionsNamespace(self)
         self.tray = _AsyncTrayNamespace(self)

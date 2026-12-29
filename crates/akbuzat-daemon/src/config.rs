@@ -638,6 +638,52 @@ impl Default for StaticConfig {
     }
 }
 
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShellConfig {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_paths: Vec<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_schemes: Vec<String>,
+}
+
+impl ShellConfig {
+    pub fn validate(&self) -> Result<()> {
+        if self.allowed_paths.len() > akbuzat_core::shell::MAX_ALLOWED_PATHS {
+            return Err(format!(
+                "shell.allowed_paths exceeds maximum of {} entries",
+                akbuzat_core::shell::MAX_ALLOWED_PATHS
+            )
+            .into());
+        }
+        for path in &self.allowed_paths {
+            let Some(raw) = path.to_str() else {
+                return Err("shell.allowed_paths contains non-UTF-8 path".into());
+            };
+            if !akbuzat_core::shell::validate_shell_path(raw) {
+                return Err(format!(
+                    "shell.allowed_paths entry '{}' must be a valid absolute path",
+                    raw
+                )
+                .into());
+            }
+        }
+        if self.allowed_schemes.len() > akbuzat_core::shell::MAX_ALLOWED_SCHEMES {
+            return Err(format!(
+                "shell.allowed_schemes exceeds maximum of {} entries",
+                akbuzat_core::shell::MAX_ALLOWED_SCHEMES
+            )
+            .into());
+        }
+        for scheme in &self.allowed_schemes {
+            if !akbuzat_core::shell::valid_scheme_name(scheme) {
+                return Err(format!("invalid shell.allowed_schemes entry '{scheme}'").into());
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DesktopConfig {
@@ -703,6 +749,8 @@ pub struct AppConfig {
     pub compose: Option<ComposeConfig>,
     #[serde(rename = "static", default, skip_serializing_if = "Option::is_none")]
     pub static_site: Option<StaticConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<ShellConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TraySpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -806,6 +854,11 @@ impl AppConfig {
             if self.shortcuts.len() > 32 || !ids.insert(&shortcut.id) || !keys.insert(code) {
                 return Err(format!("{}: duplicate or excessive shortcuts", self.id).into());
             }
+        }
+        if let Some(shell) = &self.shell {
+            shell
+                .validate()
+                .map_err(|err| format!("invalid shell config for '{}': {err}", self.id))?;
         }
         if let Some(spec) = &self.tray {
             spec.validate()

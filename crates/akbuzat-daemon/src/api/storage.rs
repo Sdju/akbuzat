@@ -303,11 +303,24 @@ fn resolve_app_folder_path(env: &EnvSnapshot, app_id: &str, folder: AppFolder) -
     Some(base.join(rel))
 }
 
+/// Returns all configured per-application storage folder roots (`data`, `config`, `cache`, `logs`)
+/// for `app_id` without creating missing directories.
+pub(crate) fn app_folder_roots(app_id: &str) -> Vec<PathBuf> {
+    let env = EnvSnapshot::from_process();
+    AppFolder::ALL
+        .iter()
+        .filter_map(|&folder| {
+            let (base, rel) = resolve_app_folder_parts(&env, app_id, folder)?;
+            checked_app_folder(&base, &rel, false).ok()
+        })
+        .collect()
+}
+
 fn path_to_string(path: &Path) -> Result<String, RpcError> {
     path.to_str().map(str::to_owned).ok_or(STORAGE_UNAVAILABLE)
 }
 
-fn ensure_dir_no_symlink(path: &Path, restrict_mode: bool) -> Result<(), RpcError> {
+fn ensure_dir_no_symlink(path: &Path, restrict_mode: bool, create: bool) -> Result<(), RpcError> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
             if !meta.is_dir() {
@@ -315,7 +328,7 @@ fn ensure_dir_no_symlink(path: &Path, restrict_mode: bool) -> Result<(), RpcErro
             }
             return Ok(());
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+        Err(err) if create && err.kind() == io::ErrorKind::NotFound => {}
         Err(_) => return Err(STORAGE_UNAVAILABLE),
     }
 
@@ -339,10 +352,14 @@ fn ensure_dir_no_symlink(path: &Path, restrict_mode: bool) -> Result<(), RpcErro
 }
 
 fn ensure_app_folder(base: &Path, rel: &Path) -> Result<String, RpcError> {
+    path_to_string(&checked_app_folder(base, rel, true)?)
+}
+
+fn checked_app_folder(base: &Path, rel: &Path, create: bool) -> Result<PathBuf, RpcError> {
     match fs::metadata(base) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => return Err(STORAGE_UNAVAILABLE),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+        Err(err) if create && err.kind() == io::ErrorKind::NotFound => {
             fs::create_dir_all(base).map_err(|_| STORAGE_UNAVAILABLE)?;
         }
         Err(_) => return Err(STORAGE_UNAVAILABLE),
@@ -351,9 +368,9 @@ fn ensure_app_folder(base: &Path, rel: &Path) -> Result<String, RpcError> {
     for (idx, comp) in rel.components().enumerate() {
         cur.push(comp);
         // Restrict permissions on `<app_id>` and its subfolders (`akbuzat/apps/<app_id>/...`).
-        ensure_dir_no_symlink(&cur, idx >= 2)?;
+        ensure_dir_no_symlink(&cur, idx >= 2, create)?;
     }
-    path_to_string(&cur)
+    Ok(cur)
 }
 
 fn app_runtime(api: &Api, app_id: &str) -> AppRuntime {

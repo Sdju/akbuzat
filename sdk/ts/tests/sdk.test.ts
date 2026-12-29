@@ -268,6 +268,11 @@ async function startMockDaemon(expectedToken = 'test-token') {
         return { canceled: false, paths: ['/tmp/a.txt', '/tmp/b.txt'] }
       case 'dialogs.saveFile':
         return { canceled: false, path: '/tmp/out.pdf' }
+      case 'shell.openExternal':
+      case 'shell.openPath':
+      case 'shell.showItemInFolder':
+      case 'shell.trashItem':
+        return true
       case 'secrets.get':
         return params.name === 'key' ? 'fixture' : null
       case 'secrets.set':
@@ -527,6 +532,10 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
         canceled: false,
         path: '/tmp/out.pdf',
       })
+      assert.equal(await client.shell.openExternal('https://example.com'), true)
+      assert.equal(await client.shell.openPath('/tmp/out.pdf'), true)
+      assert.equal(await client.shell.showItemInFolder('/tmp/out.pdf'), true)
+      assert.equal(await client.shell.trashItem('/tmp/out.pdf'), true)
       assert.equal(await client.notifications.show({ id: 'job', title: 'Done', action: { type: 'open_url', path: '/jobs' } }), true)
       assert.equal(await client.notifications.close('job'), true)
       assert.deepEqual(await client.shortcuts.list(), [])

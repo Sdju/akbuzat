@@ -372,6 +372,13 @@ class MockDaemon:
             return ok({"canceled": False, "paths": ["/tmp/a.txt", "/tmp/b.txt"]})
         if method == "dialogs.saveFile":
             return ok({"canceled": False, "path": "/tmp/out.pdf"})
+        if method in (
+            "shell.openExternal",
+            "shell.openPath",
+            "shell.showItemInFolder",
+            "shell.trashItem",
+        ):
+            return ok(True)
         if method == "secrets.set":
             return ok(params == {"name": "key", "value": "fixture"})
         if method in ("secrets.available", "secrets.delete"):
@@ -476,6 +483,10 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.dialogs.pick_directory(title="Project") == {"canceled": False, "path": "/tmp/project"}
         assert client.dialogs.open_files(multiple=True) == {"canceled": False, "paths": ["/tmp/a.txt", "/tmp/b.txt"]}
         assert client.dialogs.save_file(default_name="out.pdf") == {"canceled": False, "path": "/tmp/out.pdf"}
+        assert client.shell.open_external("https://example.com") is True
+        assert client.shell.open_path("/tmp/out.pdf") is True
+        assert client.shell.show_item_in_folder("/tmp/out.pdf") is True
+        assert client.shell.trash_item("/tmp/out.pdf") is True
         tray_state = client.tray.set(
             title="My IDE",
             icon=tray_icon_from_png_bytes(b"\x89PNG"),
@@ -530,6 +541,10 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert await client.dialogs.pick_directory(title="Project") == {"canceled": False, "path": "/tmp/project"}
             assert await client.dialogs.open_files(multiple=True) == {"canceled": False, "paths": ["/tmp/a.txt", "/tmp/b.txt"]}
             assert await client.dialogs.save_file(default_name="out.pdf") == {"canceled": False, "path": "/tmp/out.pdf"}
+            assert await client.shell.open_external("https://example.com") is True
+            assert await client.shell.open_path("/tmp/out.pdf") is True
+            assert await client.shell.show_item_in_folder("/tmp/out.pdf") is True
+            assert await client.shell.trash_item("/tmp/out.pdf") is True
             assert await client.notifications.show("job", "Done") is True
             assert await client.notifications.close("job") is True
             assert (await client.desktop.install("myide"))["installed"]

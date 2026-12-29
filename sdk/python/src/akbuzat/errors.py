@@ -33,6 +33,7 @@ class RpcErrorCode(IntEnum):
     STORAGE_UNAVAILABLE = -32021
     DIALOGS_UNAVAILABLE = -32022
     DIALOG_BUSY = -32023
+    SHELL_UNAVAILABLE = -32024
 
 
 class AkbuzatError(Exception):

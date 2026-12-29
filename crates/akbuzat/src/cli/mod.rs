@@ -13,6 +13,7 @@ mod permissions;
 mod remote;
 mod secrets;
 mod services;
+mod shell;
 mod storage;
 mod tray;
 
@@ -254,6 +255,12 @@ pub enum RpcCommand {
         command: dialogs::DialogsCommand,
     },
 
+    /// Open external URLs and allowed host files, reveal items, or move items to trash.
+    Shell {
+        #[command(subcommand)]
+        command: shell::ShellCommand,
+    },
+
     /// Manage system tray icons and menus for applications.
     Tray {
         #[command(subcommand)]
@@ -427,6 +434,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         }
         RpcCommand::Storage { command } => storage::run(command, ctx).await,
         RpcCommand::Dialogs { command } => dialogs::run(command, ctx).await,
+        RpcCommand::Shell { command } => shell::run(command, ctx).await,
         RpcCommand::Tray { command } => tray::run(command, ctx).await,
         RpcCommand::Call(args) => meta::run_call(args, ctx).await,
     }

@@ -11,6 +11,7 @@ use akbuzat_core::{
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -24,6 +25,7 @@ pub struct Session {
     pub(crate) notifications: Option<tokio::sync::mpsc::Sender<crate::api::notifications::Request>>,
     pub(crate) dialog_cancel: Option<(u64, tokio::sync::oneshot::Sender<()>)>,
     pub(crate) next_dialog_id: u64,
+    pub(crate) dialog_granted_paths: Vec<(PathBuf, bool)>,
     pub(crate) shortcuts: crate::api::shortcuts::Bindings,
     pub grant_lock: Arc<tokio::sync::RwLock<()>>,
     pub secret_scope: Option<String>,
@@ -49,6 +51,7 @@ impl Session {
         #[cfg(target_os = "linux")]
         self.notifications.take();
         self.dialog_cancel.take();
+        self.dialog_granted_paths.clear();
         self.secret_scope = None;
         self.token = None;
         self.pending_permission_requests.clear();
@@ -56,6 +59,23 @@ impl Session {
         self.leases.clear();
         self.calls = 0;
         self.remote_until = None;
+    }
+
+    /// Records a host path explicitly selected by the user through `dialogs.*` for this session.
+    pub fn record_dialog_path(&mut self, canonical: PathBuf, is_dir_scope: bool) {
+        const MAX_GRANTED_PATHS: usize = 512;
+        if let Some(existing) = self
+            .dialog_granted_paths
+            .iter_mut()
+            .find(|(p, _)| *p == canonical)
+        {
+            existing.1 |= is_dir_scope;
+            return;
+        }
+        if self.dialog_granted_paths.len() >= MAX_GRANTED_PATHS {
+            self.dialog_granted_paths.remove(0);
+        }
+        self.dialog_granted_paths.push((canonical, is_dir_scope));
     }
 
     pub fn touch_remote(&mut self, ttl_secs: u64) {

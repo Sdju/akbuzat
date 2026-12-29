@@ -51,6 +51,7 @@ pub const PERMISSION_REQUEST_LIMIT: RpcError = (-32020, "permission request limi
 pub const STORAGE_UNAVAILABLE: RpcError = (-32021, "storage folder unavailable");
 pub const DIALOGS_UNAVAILABLE: RpcError = (-32022, "native dialogs unavailable");
 pub const DIALOG_BUSY: RpcError = (-32023, "another dialog is already open");
+pub const SHELL_UNAVAILABLE: RpcError = (-32024, "shell action unavailable");
 
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
@@ -117,6 +118,10 @@ pub const METHODS: &[(&str, &str)] = &[
         "dialogs.saveFile",
         "title? defaultPath? defaultName? filters?",
     ),
+    ("shell.openExternal", "url"),
+    ("shell.openPath", "path"),
+    ("shell.showItemInFolder", "path"),
+    ("shell.trashItem", "path"),
     ("tray.list", ""),
     ("tray.get", "app?"),
     (

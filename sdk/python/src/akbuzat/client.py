@@ -398,6 +398,23 @@ class _DialogsNamespace:
         return self._client.rpc("dialogs.saveFile", params)
 
 
+class _ShellNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def open_external(self, url: str) -> bool:
+        return self._client.rpc("shell.openExternal", {"url": url})
+
+    def open_path(self, path: str) -> bool:
+        return self._client.rpc("shell.openPath", {"path": path})
+
+    def show_item_in_folder(self, path: str) -> bool:
+        return self._client.rpc("shell.showItemInFolder", {"path": path})
+
+    def trash_item(self, path: str) -> bool:
+        return self._client.rpc("shell.trashItem", {"path": path})
+
+
 class _NotificationsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -568,6 +585,7 @@ class AkbuzatClient:
         self.secrets = _SecretsNamespace(self)
         self.storage = _StorageNamespace(self)
         self.dialogs = _DialogsNamespace(self)
+        self.shell = _ShellNamespace(self)
         self.notifications = _NotificationsNamespace(self)
         self.permissions = _PermissionsNamespace(self)
         self.tray = _TrayNamespace(self)

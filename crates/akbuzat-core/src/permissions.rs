@@ -6,6 +6,10 @@ pub const LIFECYCLE_HOLD: &str = "lifecycle.hold";
 pub const NOTIFICATIONS_SHOW: &str = "notifications.show";
 pub const SECRETS_READ: &str = "secrets.read";
 pub const SECRETS_WRITE: &str = "secrets.write";
+pub const SHELL_OPEN_EXTERNAL: &str = "shell.openExternal";
+pub const SHELL_OPEN_PATH: &str = "shell.openPath";
+pub const SHELL_SHOW_ITEM_IN_FOLDER: &str = "shell.showItemInFolder";
+pub const SHELL_TRASH_ITEM: &str = "shell.trashItem";
 pub const SHORTCUTS_MANAGE: &str = "shortcuts.manage";
 pub const STORAGE_USER_FOLDERS: &str = "storage.userFolders";
 pub const STORAGE_APP_FOLDERS: &str = "storage.appFolders";
@@ -79,6 +83,10 @@ pub fn validate_permission_scope(scope: &str) -> bool {
             | "notifications.show"
             | "secrets.read"
             | "secrets.write"
+            | "shell.openExternal"
+            | "shell.openPath"
+            | "shell.showItemInFolder"
+            | "shell.trashItem"
             | "shortcuts.manage"
             | "storage.userFolders"
             | "storage.appFolders"
@@ -195,6 +203,10 @@ mod tests {
             "notifications.show",
             "secrets.read",
             "secrets.write",
+            "shell.openExternal",
+            "shell.openPath",
+            "shell.showItemInFolder",
+            "shell.trashItem",
             "shortcuts.manage",
             "storage.userFolders",
             "storage.appFolders",

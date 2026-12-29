@@ -22,6 +22,9 @@ pub use akbuzat_core::dialog::{
     SaveFileRequest, SaveFileResult,
 };
 pub use akbuzat_core::notification::{Notification, NotificationAction};
+pub use akbuzat_core::shell::{
+    OpenExternalRequest, OpenPathRequest, ShowItemInFolderRequest, TrashItemRequest,
+};
 pub use akbuzat_core::storage::{AppFolder, UserFolder};
 pub use client::AkbuzatClient;
 pub use env::{is_running_in_akbuzat, parse_app_endpoint, AkbuzatEnv, AppEndpoint, Credentials};
@@ -120,6 +123,8 @@ mod tests {
             "dialogs.pickDirectory" => Ok(json!({ "canceled": false, "path": "/tmp/project" })),
             "dialogs.openFiles" => Ok(json!({ "canceled": false, "paths": ["/tmp/a.txt", "/tmp/b.txt"] })),
             "dialogs.saveFile" => Ok(json!({ "canceled": false, "path": "/tmp/out.pdf" })),
+            "shell.openExternal" | "shell.openPath" | "shell.showItemInFolder"
+            | "shell.trashItem" => Ok(json!(true)),
             "apps.list" => Ok(json!(["myide", "postgres"])),
             "desktop.install" | "desktop.uninstall" => Ok(json!({
                 "id": params["id"], "installed": method == "desktop.install", "changed": true
@@ -404,6 +409,16 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(saved.path.as_deref(), Some("/tmp/out.pdf"));
+        assert!(client
+            .shell_open_external("https://example.com")
+            .await
+            .unwrap());
+        assert!(client.shell_open_path("/tmp/out.pdf").await.unwrap());
+        assert!(client
+            .shell_show_item_in_folder("/tmp/out.pdf")
+            .await
+            .unwrap());
+        assert!(client.shell_trash_item("/tmp/out.pdf").await.unwrap());
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
         assert!(client.desktop_install("myide").await.unwrap().installed);
         assert_eq!(client.apps_open("myide").await.unwrap().id, "myide");

@@ -134,7 +134,7 @@ categories = ["Development"]
 
 ## 12. Открытие ссылок и файлов (P0)
 
-Приложение завершило экспорт. Пользователь хочет открыть отчёт, выделить его в файловом менеджере или отправить в корзину. Предлагаются `api.shell.openExternal(url)`, `openPath(path)`, `showItemInFolder(path)` и `trashItem(path)`. Переиспользовать [запуск браузера](../../crates/akbuzat-daemon/src/tray/open.rs) для разрешённых схем. Передавать аргументы напрямую. Разделить права на ссылки, файлы и корзину.
+**Реализовано для Linux.** Реализованы [действия оболочки](../api.md#открытие-ссылок-и-файлов) (`shell.openExternal`, `shell.openPath`, `shell.showItemInFolder`, `shell.trashItem`), раздельные права `shell.openExternal`, `shell.openPath`, `shell.showItemInFolder`, `shell.trashItem`, настройка `[apps.shell]` (`allowed_paths`, `allowed_schemes`), CLI (`akbuzat shell`) и три SDK. Пути проверяются через `canonicalize` относительно каталогов приложения (`storage.getAppFolder`), путей из `dialogs.*` текущей сессии и `[apps.shell].allowed_paths` с блокировкой исполняемых файлов для `openPath`. На Linux используются `xdg-open` без оболочки, D-Bus `org.freedesktop.FileManager1.ShowItems` (с fallback на `xdg-open`) и `gio trash` / XDG Trash. Сквозную проверку выполняет [tests/api/shell](../../tests/api/shell). Для Windows и macOS остаются отдельные платформенные адаптеры.
 
 **Приёмка.** Проверить разрешённые каталоги, выход через символьную ссылку, запуск исполняемого файла, неизвестную схему и отсутствие обработчика. Проверить восстановление тестового файла из корзины. Если корзина недоступна, вернуть ошибку и сохранить файл.
 

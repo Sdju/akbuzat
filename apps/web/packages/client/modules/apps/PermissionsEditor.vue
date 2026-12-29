@@ -50,6 +50,10 @@ const captions: Record<string, string> = {
   "storage.userFolders": "Пользовательские папки",
   "storage.appFolders": "Каталоги приложения",
   "dialogs.open": "Нативные диалоги",
+  "shell.openExternal": "Открытие внешних ссылок",
+  "shell.openPath": "Открытие файлов и папок",
+  "shell.showItemInFolder": "Показ в файловом менеджере",
+  "shell.trashItem": "Перемещение в корзину",
 };
 function title(scope: string) {
   return scope.startsWith("services.")

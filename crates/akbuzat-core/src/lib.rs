@@ -13,6 +13,7 @@ pub mod peer;
 pub mod permissions;
 pub mod qr;
 pub mod rpc;
+pub mod shell;
 pub mod shortcut;
 pub mod storage;
 pub mod tray;

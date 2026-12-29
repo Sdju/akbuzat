@@ -361,6 +361,14 @@ export class AkbuzatClient implements Disposable {
       this.rpc<SaveFileResult>('dialogs.saveFile', { ...options }),
   }
 
+  readonly shell = {
+    openExternal: (url: string) => this.rpc<boolean>('shell.openExternal', { url }),
+    openPath: (path: string) => this.rpc<boolean>('shell.openPath', { path }),
+    showItemInFolder: (path: string) =>
+      this.rpc<boolean>('shell.showItemInFolder', { path }),
+    trashItem: (path: string) => this.rpc<boolean>('shell.trashItem', { path }),
+  }
+
   readonly notifications = {
     show: (message: NotificationSpec) => this.rpc<boolean>('notifications.show', { ...message }),
     close: (id: string) => this.rpc<boolean>('notifications.close', { id }),

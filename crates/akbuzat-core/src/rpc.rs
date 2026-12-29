@@ -115,6 +115,8 @@ pub const METHODS: &[(&str, &str)] = &[
     ("storage.info", ""),
     ("storage.getUserFolder", "name"),
     ("storage.getAppFolder", "name"),
+    ("system.info", ""),
+    ("system.capabilities", ""),
     ("dialogs.pickDirectory", "title? defaultPath?"),
     (
         "dialogs.openFiles",

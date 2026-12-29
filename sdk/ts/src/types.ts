@@ -644,3 +644,33 @@ export interface SaveFileResult {
   canceled: boolean
   path: string | null
 }
+
+// ---------------------------------------------------------------------------
+// System Info & Capabilities (`system.*`)
+// ---------------------------------------------------------------------------
+
+export interface SystemInfo {
+  os: string
+  arch: string
+  locale: string | null
+  locales: string[]
+  graphicalSession: boolean
+  sessionType?: string
+  desktop?: string
+}
+
+export interface CapabilityStatus {
+  available: boolean
+  osSupported: boolean
+  adapterAvailable: boolean
+  permitted: boolean
+  backend: string
+  permissions: string[]
+  grantedPermissions: string[]
+  reason?: string
+}
+
+export interface SystemCapabilities {
+  graphicalSession: boolean
+  capabilities: Record<string, CapabilityStatus>
+}

@@ -136,6 +136,14 @@ impl TrayManager {
         Self::new(apps, Box::new(NoopBackend))
     }
 
+    pub fn backend_name(&self) -> &'static str {
+        self.backend.name()
+    }
+
+    pub fn available(&self) -> bool {
+        self.backend.available()
+    }
+
     fn sync_all(&self) {
         let snapshots: Vec<(String, Option<ResolvedTray>)> = {
             let entries = self.entries.lock().unwrap();

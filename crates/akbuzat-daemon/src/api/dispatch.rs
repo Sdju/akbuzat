@@ -84,6 +84,7 @@ impl Api {
             "storage.info" | "storage.getUserFolder" | "storage.getAppFolder" => {
                 self.storage_rpc(caller, method, params).await
             }
+            "system.info" | "system.capabilities" => self.system_rpc(caller, method).await,
             "dialogs.pickDirectory" | "dialogs.openFiles" | "dialogs.saveFile" => {
                 self.dialogs_rpc(caller, method, params).await
             }

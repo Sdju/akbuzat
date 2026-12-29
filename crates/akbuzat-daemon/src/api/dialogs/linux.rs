@@ -157,6 +157,29 @@ fn canceled_reply(request: &DialogRequest) -> serde_json::Value {
     }
 }
 
+pub(in crate::api) async fn portal_available(bus: &Connection) -> bool {
+    timeout(Duration::from_secs(1), probe_file_chooser(bus))
+        .await
+        .unwrap_or(false)
+}
+
+async fn probe_file_chooser(bus: &Connection) -> bool {
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(bus).await else {
+        return false;
+    };
+    let Ok(name) = PORTAL_SERVICE.try_into() else {
+        return false;
+    };
+    if !dbus.name_has_owner(name).await.unwrap_or(false) {
+        return false;
+    }
+    // A running desktop portal may have no FileChooser implementation.
+    let Ok(proxy) = Proxy::new(bus, PORTAL_SERVICE, PORTAL_PATH, FILE_CHOOSER_IFACE).await else {
+        return false;
+    };
+    proxy.get_property::<u32>("version").await.is_ok()
+}
+
 async fn run_portal(
     request: &DialogRequest,
     pending: &mut Option<PortalCloseGuard>,
@@ -164,18 +187,7 @@ async fn run_portal(
     let Ok(Ok(bus)) = timeout(CONNECT_WAIT, Connection::session()).await else {
         return PortalAttempt::Unavailable;
     };
-    let Ok(Ok(fdo)) = timeout(CONNECT_WAIT, zbus::fdo::DBusProxy::new(&bus)).await else {
-        return PortalAttempt::Unavailable;
-    };
-    let Ok(service_name) = PORTAL_SERVICE.try_into() else {
-        return PortalAttempt::Unavailable;
-    };
-    let has_owner = timeout(CONNECT_WAIT, fdo.name_has_owner(service_name))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .unwrap_or(false);
-    if !has_owner {
+    if !portal_available(&bus).await {
         return PortalAttempt::Unavailable;
     }
 
@@ -319,7 +331,7 @@ pub(crate) enum CliTool {
 }
 
 impl CliTool {
-    fn binary(self) -> &'static str {
+    pub(in crate::api) fn binary(self) -> &'static str {
         match self {
             Self::Kdialog => "kdialog",
             Self::Zenity => "zenity",
@@ -349,7 +361,7 @@ fn find_in_path(binary: &str) -> Option<PathBuf> {
     None
 }
 
-fn pick_cli_tool() -> Option<(CliTool, PathBuf)> {
+pub(in crate::api) fn pick_cli_tool() -> Option<(CliTool, PathBuf)> {
     let prefer_kde = std::env::var("XDG_CURRENT_DESKTOP")
         .ok()
         .is_some_and(|v| v.to_ascii_lowercase().contains("kde"));

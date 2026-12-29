@@ -366,6 +366,35 @@ class MockDaemon:
             return ok(f"/home/u/{params['name']}")
         if method == "storage.getAppFolder":
             return ok(f"/tmp/ak/myide/{params['name']}")
+        if method == "system.info":
+            return ok(
+                {
+                    "os": "linux",
+                    "arch": "x86_64",
+                    "locale": "ru-RU",
+                    "locales": ["ru-RU", "en-US"],
+                    "graphicalSession": True,
+                    "sessionType": "wayland",
+                    "desktop": "KDE",
+                }
+            )
+        if method == "system.capabilities":
+            return ok(
+                {
+                    "graphicalSession": True,
+                    "capabilities": {
+                        "storage": {
+                            "available": True,
+                            "osSupported": True,
+                            "adapterAvailable": True,
+                            "permitted": True,
+                            "backend": "xdg-dirs",
+                            "permissions": ["storage.appFolders", "storage.userFolders"],
+                            "grantedPermissions": ["storage.appFolders"],
+                        }
+                    },
+                }
+            )
         if method == "dialogs.pickDirectory":
             return ok({"canceled": False, "path": "/tmp/project"})
         if method == "dialogs.openFiles":
@@ -546,6 +575,8 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.storage.info()["app"] == "myide"
         assert client.storage.get_user_folder("downloads") == "/home/u/downloads"
         assert client.storage.get_app_folder("data") == "/tmp/ak/myide/data"
+        assert client.system.info()["locale"] == "ru-RU"
+        assert client.system.capabilities()["capabilities"]["storage"]["available"] is True
         assert client.dialogs.pick_directory(title="Project") == {"canceled": False, "path": "/tmp/project"}
         assert client.dialogs.open_files(multiple=True) == {"canceled": False, "paths": ["/tmp/a.txt", "/tmp/b.txt"]}
         assert client.dialogs.save_file(default_name="out.pdf") == {"canceled": False, "path": "/tmp/out.pdf"}
@@ -618,6 +649,8 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert await client.storage.get_user_folder("downloads") == "/home/u/downloads"
             assert await client.storage.get_app_folder("data") == "/tmp/ak/myide/data"
             assert await client.dialogs.pick_directory(title="Project") == {"canceled": False, "path": "/tmp/project"}
+            assert (await client.system.info())["locale"] == "ru-RU"
+            assert (await client.system.capabilities())["capabilities"]["storage"]["available"] is True
             assert await client.dialogs.open_files(multiple=True) == {"canceled": False, "paths": ["/tmp/a.txt", "/tmp/b.txt"]}
             assert await client.dialogs.save_file(default_name="out.pdf") == {"canceled": False, "path": "/tmp/out.pdf"}
             assert await client.shell.open_external("https://example.com") is True

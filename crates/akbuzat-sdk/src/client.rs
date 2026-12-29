@@ -472,6 +472,18 @@ impl AkbuzatClient {
     }
 
     // -----------------------------------------------------------------------
+    // System Info & Capabilities (`system.*`)
+    // -----------------------------------------------------------------------
+
+    pub async fn system_info(&self) -> SdkResult<crate::SystemInfo> {
+        self.rpc("system.info", json!({})).await
+    }
+
+    pub async fn system_capabilities(&self) -> SdkResult<crate::SystemCapabilities> {
+        self.rpc("system.capabilities", json!({})).await
+    }
+
+    // -----------------------------------------------------------------------
     // System Tray
     // -----------------------------------------------------------------------
 

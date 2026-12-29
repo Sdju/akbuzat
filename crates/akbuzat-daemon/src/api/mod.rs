@@ -17,6 +17,7 @@ mod services;
 mod shell;
 pub(crate) mod shortcuts;
 mod storage;
+mod system;
 mod transport;
 mod tray;
 mod ui;

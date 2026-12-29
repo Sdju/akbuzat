@@ -268,6 +268,31 @@ async function startMockDaemon(expectedToken = 'test-token') {
         return `/home/u/${String(params.name)}`
       case 'storage.getAppFolder':
         return `/tmp/ak/myide/${String(params.name)}`
+      case 'system.info':
+        return {
+          os: 'linux',
+          arch: 'x86_64',
+          locale: 'ru-RU',
+          locales: ['ru-RU', 'en-US'],
+          graphicalSession: true,
+          sessionType: 'wayland',
+          desktop: 'KDE',
+        }
+      case 'system.capabilities':
+        return {
+          graphicalSession: true,
+          capabilities: {
+            storage: {
+              available: true,
+              osSupported: true,
+              adapterAvailable: true,
+              permitted: true,
+              backend: 'xdg-dirs',
+              permissions: ['storage.appFolders', 'storage.userFolders'],
+              grantedPermissions: ['storage.appFolders'],
+            },
+          },
+        }
       case 'dialogs.pickDirectory':
         return { canceled: false, path: '/tmp/project' }
       case 'dialogs.openFiles':
@@ -561,6 +586,13 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       assert.equal(storageInfo.appFolders?.data, '/tmp/ak/myide/data')
       assert.equal(await client.storage.getUserFolder('downloads'), '/home/u/downloads')
       assert.equal(await client.storage.getAppFolder('data'), '/tmp/ak/myide/data')
+      const systemInfo = await client.system.info()
+      assert.equal(systemInfo.os, 'linux')
+      assert.equal(systemInfo.locale, 'ru-RU')
+      assert.equal(systemInfo.graphicalSession, true)
+      const systemCaps = await client.system.capabilities()
+      assert.equal(systemCaps.graphicalSession, true)
+      assert.equal(systemCaps.capabilities.storage.available, true)
       assert.deepEqual(await client.dialogs.pickDirectory({ title: 'Project' }), {
         canceled: false,
         path: '/tmp/project',

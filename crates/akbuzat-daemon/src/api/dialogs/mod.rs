@@ -11,7 +11,11 @@ use akbuzat_core::{
 use serde_json::Value;
 
 #[cfg(target_os = "linux")]
-mod linux;
+pub(super) mod linux;
+
+pub(super) fn disabled() -> bool {
+    std::env::var_os("AKBUZAT_NO_DIALOGS").is_some_and(|v| v == "1")
+}
 
 #[derive(Debug, Clone)]
 pub(crate) enum DialogRequest {
@@ -126,7 +130,7 @@ impl Api {
             {
                 return Err(PERMISSION_DENIED);
             }
-            if std::env::var_os("AKBUZAT_NO_DIALOGS").is_some_and(|v| v == "1") {
+            if disabled() {
                 return Err(DIALOGS_UNAVAILABLE);
             }
             if guard.dialog_cancel.is_some() {

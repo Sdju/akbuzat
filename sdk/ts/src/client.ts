@@ -43,6 +43,8 @@ import type {
   StorageInfo,
   SubscribeOptions,
   Subscription,
+  SystemCapabilities,
+  SystemInfo,
   NotificationSpec,
   OpenFilesOptions,
   OpenFilesResult,
@@ -358,6 +360,11 @@ export class AkbuzatClient implements Disposable {
       this.rpc<string>('storage.getUserFolder', { name }),
     getAppFolder: (name: AppFolderName) =>
       this.rpc<string>('storage.getAppFolder', { name }),
+  }
+
+  readonly system = {
+    info: () => this.rpc<SystemInfo>('system.info', {}),
+    capabilities: () => this.rpc<SystemCapabilities>('system.capabilities', {}),
   }
 
   readonly dialogs = {

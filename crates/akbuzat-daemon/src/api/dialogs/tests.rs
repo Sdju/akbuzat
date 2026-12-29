@@ -197,6 +197,11 @@ async fn dialogs_portal_dbus() -> akbuzat_core::Result<()> {
 
     #[dbus_interface(name = "org.freedesktop.portal.FileChooser")]
     impl FakeChooser {
+        #[dbus_interface(property, name = "version")]
+        fn version(&self) -> u32 {
+            3
+        }
+
         async fn open_file(
             &self,
             #[zbus(header)] header: zbus::MessageHeader<'_>,
@@ -346,6 +351,12 @@ async fn dialogs_portal_dbus() -> akbuzat_core::Result<()> {
         async move { req.send().await.unwrap().json::<Value>().await.unwrap() }
     };
 
+    let caps = call("system.capabilities", json!({})).await;
+    assert_eq!(
+        caps["result"]["capabilities"]["dialogs"]["backend"],
+        "portal"
+    );
+
     // 1. pickDirectory with spaces & Unicode
     let res = call("dialogs.pickDirectory", json!({"title": "Choose project"})).await;
     assert_eq!(
@@ -479,9 +490,25 @@ async fn dialogs_portal_dbus() -> akbuzat_core::Result<()> {
 #[tokio::test]
 #[ignore = "run tests/api/dialogs with CLI stub and no portal"]
 async fn dialogs_cli_fallback_stub() -> akbuzat_core::Result<()> {
+    // Owning the desktop portal name does not imply FileChooser support.
+    struct OtherPortal;
+    #[zbus::dbus_interface(name = "org.freedesktop.portal.Settings")]
+    impl OtherPortal {
+        fn ping(&self) {}
+    }
+    let _portal = zbus::ConnectionBuilder::session()?
+        .serve_at("/org/freedesktop/portal/desktop", OtherPortal)?
+        .name("org.freedesktop.portal.Desktop")?
+        .build()
+        .await?;
     let (api, _session) = test_api(&[DIALOGS_OPEN]);
     let caller = api.identify("app-secret").unwrap();
 
+    let caps = api
+        .dispatch(&caller, "system.capabilities", &json!({}))
+        .await
+        .unwrap();
+    assert_eq!(caps["capabilities"]["dialogs"]["backend"], "zenity");
     let res = api
         .dispatch(
             &caller,

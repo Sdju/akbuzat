@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+root=$(mktemp -d '/tmp/ak-system.XXXXXXXX')
+trap 'rm -rf -- "$root"' EXIT
+mkdir -p "$root/home"
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export HOME="$root/home"
+export LANGUAGE="ru_RU:en_US"
+export LANG="en_US.UTF-8"
+export XDG_SESSION_TYPE="tty"
+unset LC_ALL LC_MESSAGES DISPLAY WAYLAND_DISPLAY XDG_CURRENT_DESKTOP DESKTOP_SESSION DBUS_SESSION_BUS_ADDRESS
+export PATH="${CARGO_TARGET_DIR:-$PWD/target}/debug:$PATH"
+cargo test --locked -p akbuzat-daemon --lib system_http_cli -- --ignored

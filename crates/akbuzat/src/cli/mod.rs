@@ -16,6 +16,7 @@ mod secrets;
 mod services;
 mod shell;
 mod storage;
+mod system;
 mod tray;
 
 use crate::{
@@ -250,6 +251,12 @@ pub enum RpcCommand {
         command: storage::StorageCommand,
     },
 
+    /// Inspect host system information and session capabilities.
+    System {
+        #[command(subcommand)]
+        command: system::SystemCommand,
+    },
+
     /// Open native host file and directory picker dialogs.
     Dialogs {
         #[command(subcommand)]
@@ -456,6 +463,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
             }
         }
         RpcCommand::Storage { command } => storage::run(command, ctx).await,
+        RpcCommand::System { command } => system::run(command, ctx).await,
         RpcCommand::Dialogs { command } => dialogs::run(command, ctx).await,
         RpcCommand::Shell { command } => shell::run(command, ctx).await,
         RpcCommand::Launch { command } => launch::run(command, ctx).await,

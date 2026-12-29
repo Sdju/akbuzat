@@ -337,6 +337,17 @@ class _AsyncStorageNamespace:
         return await self._client.rpc("storage.getAppFolder", {"name": name})
 
 
+class _AsyncSystemNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def info(self) -> dict[str, Any]:
+        return await self._client.rpc("system.info", {})
+
+    async def capabilities(self) -> dict[str, Any]:
+        return await self._client.rpc("system.capabilities", {})
+
+
 class _AsyncDialogsNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -643,6 +654,7 @@ class AsyncAkbuzatClient:
         self.events = _AsyncEventsNamespace(self)
         self.secrets = _AsyncSecretsNamespace(self)
         self.storage = _AsyncStorageNamespace(self)
+        self.system = _AsyncSystemNamespace(self)
         self.dialogs = _AsyncDialogsNamespace(self)
         self.shell = _AsyncShellNamespace(self)
         self.launch = _AsyncLaunchNamespace(self)

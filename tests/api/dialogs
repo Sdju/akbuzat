@@ -9,7 +9,9 @@ cat > "$dir/zenity" <<'SH'
 #!/bin/sh
 printf '/tmp/fallback dir/проект\n'
 SH
-chmod +x "$dir/zenity"
+printf '#!/bin/sh\nexit 2\n' > "$dir/kdialog"
+chmod +x "$dir/zenity" "$dir/kdialog"
+unset AKBUZAT_NO_DIALOGS
 
 export PATH="$dir:${CARGO_TARGET_DIR:-$PWD/target}/debug:$PATH"
 export DISPLAY=":99"

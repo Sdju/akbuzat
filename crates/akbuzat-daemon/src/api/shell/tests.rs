@@ -525,6 +525,21 @@ async fn shell_http_cli() -> akbuzat_core::Result<()> {
     fs::write(&report, "hello shell")?;
     let report_str = report.to_str().unwrap();
 
+    env.set("AKBUZAT_NO_SHELL", Some(OsStr::new("1")));
+    env.set("AKBUZAT_NO_DIALOGS", Some(OsStr::new("1")));
+    let caps = client.system_capabilities().await?.capabilities;
+    for name in ["shell", SHELL_OPEN_EXTERNAL, SHELL_TRASH_ITEM, "dialogs"] {
+        assert!(!caps[name].adapter_available);
+        assert!(caps[name]
+            .reason
+            .as_deref()
+            .unwrap()
+            .contains("AKBUZAT_NO_"));
+    }
+    assert!(client.shell_open_path(report_str).await.is_err());
+    env.set("AKBUZAT_NO_SHELL", None);
+    env.set("AKBUZAT_NO_DIALOGS", None);
+
     // SDK calls succeed for demo.
     assert!(client.shell_open_external("https://example.com/ok").await?);
     assert!(client.shell_open_path(report_str).await?);
@@ -552,6 +567,14 @@ async fn shell_http_cli() -> akbuzat_core::Result<()> {
         .await?;
     assert!(out.status.success(), "{out:?}");
     assert_eq!(serde_json::from_slice::<bool>(&out.stdout)?, true);
+
+    env.set("DISPLAY", None);
+    let caps = client.system_capabilities().await?.capabilities;
+    assert!(!caps[SHELL_OPEN_PATH].available);
+    assert!(caps[SHELL_TRASH_ITEM].available);
+    assert_eq!(caps[SHELL_TRASH_ITEM].backend, "xdg-trash");
+    assert!(caps["shell"].available);
+    assert!(!second.system_capabilities().await?.capabilities["shell"].available);
 
     let out = tokio::process::Command::new("akbuzat")
         .env("AKBUZAT_API", &url)

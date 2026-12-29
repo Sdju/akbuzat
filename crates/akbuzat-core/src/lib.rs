@@ -17,6 +17,7 @@ pub mod rpc;
 pub mod shell;
 pub mod shortcut;
 pub mod storage;
+pub mod system;
 pub mod tray;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;

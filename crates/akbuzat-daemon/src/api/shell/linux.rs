@@ -15,7 +15,7 @@ use tokio::{process::Command, time::timeout};
 use url::Url;
 use zbus::{Connection, Proxy};
 
-const FILE_MANAGER_SERVICE: &str = "org.freedesktop.FileManager1";
+pub(in crate::api) const FILE_MANAGER_SERVICE: &str = "org.freedesktop.FileManager1";
 const FILE_MANAGER_PATH: &str = "/org/freedesktop/FileManager1";
 const FILE_MANAGER_IFACE: &str = "org.freedesktop.FileManager1";
 const DBUS_TIMEOUT: Duration = Duration::from_secs(5);

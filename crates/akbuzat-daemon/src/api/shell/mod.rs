@@ -20,7 +20,11 @@ use std::{
 };
 
 #[cfg(target_os = "linux")]
-mod linux;
+pub(super) mod linux;
+
+pub(super) fn disabled() -> bool {
+    std::env::var_os("AKBUZAT_NO_SHELL").is_some_and(|v| v == "1")
+}
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;
@@ -146,7 +150,7 @@ impl Api {
             if !validate_external_url(&req.url, &shell_cfg.allowed_schemes) {
                 return Err(INVALID_PARAMS);
             }
-            if std::env::var_os("AKBUZAT_NO_SHELL").is_some_and(|v| v == "1") {
+            if disabled() {
                 return Err(SHELL_UNAVAILABLE);
             }
             #[cfg(target_os = "linux")]
@@ -188,7 +192,7 @@ impl Api {
             _ => return Err(INVALID_PARAMS),
         };
 
-        if std::env::var_os("AKBUZAT_NO_SHELL").is_some_and(|v| v == "1") {
+        if disabled() {
             return Err(SHELL_UNAVAILABLE);
         }
 

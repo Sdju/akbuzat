@@ -53,6 +53,8 @@ impl CredentialApi for Record {
 #[ignore = "tests/api/secrets runs this alone because keyring's builder is process-wide"]
 async fn secrets_http_cli() -> akbuzat_core::Result<()> {
     keyring::set_default_credential_builder(Box::<Store>::default());
+    #[cfg(unix)]
+    check_first_live_secret_grant().await?;
     let (api, session) = test_api(&[SECRETS_READ, SECRETS_WRITE]);
     session.lock().unwrap().secret_scope = Some("demo".into());
     let (_, other) = test_api(&[SECRETS_READ, SECRETS_WRITE]);
@@ -104,5 +106,48 @@ async fn secrets_http_cli() -> akbuzat_core::Result<()> {
     assert!(!client.secrets_delete("key").await?);
     assert_eq!(client.secrets_get("key").await?, None);
     server.abort();
+    Ok(())
+}
+
+#[cfg(unix)]
+async fn check_first_live_secret_grant() -> akbuzat_core::Result<()> {
+    use crate::runtime::{endpoint::Endpoint, process::Instance};
+    use serde_json::json;
+
+    let app = toml::from_str(
+        r#"
+        id = "demo"
+        argv = ["sleep", "30"]
+        cwd = "."
+        lifetime = "manual"
+        transport = "none"
+        ready_check = "none"
+    "#,
+    )?;
+    let dir = std::env::temp_dir();
+    let endpoint = Endpoint::new_for_app(&app, &dir, 99)?;
+    let mut instance = Instance::new(app, endpoint, None);
+    instance.runtime_dir = Some(dir);
+    assert!(instance.ensure(true).await?);
+    let (api, _) = test_api(&[]);
+    api.sessions
+        .write()
+        .unwrap()
+        .insert("demo".into(), instance.session.clone());
+    let token = instance.session.lock().unwrap().token.clone().unwrap();
+    let probe = || async {
+        let caller = api.identify(&token).unwrap();
+        api.dispatch(&caller, "secrets.available", &json!({})).await
+    };
+    assert_eq!(probe().await, Err(PERMISSION_DENIED));
+    instance
+        .session
+        .lock()
+        .unwrap()
+        .permissions
+        .push(SECRETS_READ.into());
+    let result = probe().await;
+    instance.stop().await;
+    assert_eq!(result, Ok(json!(true)));
     Ok(())
 }

@@ -30,6 +30,7 @@ pub use akbuzat_core::shell::{
 };
 pub use akbuzat_core::shortcut::{ShortcutCapabilities, ShortcutFeatureSupport, ShortcutMode};
 pub use akbuzat_core::storage::{AppFolder, UserFolder};
+pub use akbuzat_core::system::{CapabilityStatus, SystemCapabilities, SystemInfo};
 pub use client::AkbuzatClient;
 pub use env::{is_running_in_akbuzat, parse_app_endpoint, AkbuzatEnv, AppEndpoint, Credentials};
 pub use error::{rpc_code, SdkError, SdkResult};
@@ -180,6 +181,29 @@ mod tests {
                 "held": false
             }])),
             "shortcuts.register" | "shortcuts.unregister" => Ok(json!(true)),
+            "system.info" => Ok(json!({
+                "os": "linux",
+                "arch": "x86_64",
+                "locale": "ru-RU",
+                "locales": ["ru-RU", "en-US"],
+                "graphicalSession": true,
+                "sessionType": "wayland",
+                "desktop": "KDE"
+            })),
+            "system.capabilities" => Ok(json!({
+                "graphicalSession": true,
+                "capabilities": {
+                    "storage": {
+                        "available": true,
+                        "osSupported": true,
+                        "adapterAvailable": true,
+                        "permitted": true,
+                        "backend": "xdg-dirs",
+                        "permissions": ["storage.appFolders", "storage.userFolders"],
+                        "grantedPermissions": ["storage.appFolders"]
+                    }
+                }
+            })),
             "apps.list" => Ok(json!(["myide", "postgres"])),
             "desktop.install" | "desktop.uninstall" => Ok(json!({
                 "id": params["id"], "installed": method == "desktop.install", "changed": true
@@ -516,6 +540,13 @@ mod tests {
         assert_eq!(list[0].mode, ShortcutMode::Hold);
         assert!(!list[0].held);
         assert!(client.shortcuts_unregister("dictate").await.unwrap());
+        let sys_info = client.system_info().await.unwrap();
+        assert_eq!(sys_info.os, "linux");
+        assert_eq!(sys_info.locale.as_deref(), Some("ru-RU"));
+        assert!(sys_info.graphical_session);
+        let sys_caps = client.system_capabilities().await.unwrap();
+        assert!(sys_caps.graphical_session);
+        assert!(sys_caps.capabilities["storage"].available);
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
         assert!(client.desktop_install("myide").await.unwrap().installed);
         assert_eq!(client.apps_open("myide").await.unwrap().id, "myide");

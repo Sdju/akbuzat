@@ -342,6 +342,17 @@ class _StorageNamespace:
         return self._client.rpc("storage.getAppFolder", {"name": name})
 
 
+class _SystemNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def info(self) -> dict[str, Any]:
+        return self._client.rpc("system.info", {})
+
+    def capabilities(self) -> dict[str, Any]:
+        return self._client.rpc("system.capabilities", {})
+
+
 class _DialogsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -653,6 +664,7 @@ class AkbuzatClient:
         self.events = _EventsNamespace(self)
         self.secrets = _SecretsNamespace(self)
         self.storage = _StorageNamespace(self)
+        self.system = _SystemNamespace(self)
         self.dialogs = _DialogsNamespace(self)
         self.shell = _ShellNamespace(self)
         self.launch = _LaunchNamespace(self)

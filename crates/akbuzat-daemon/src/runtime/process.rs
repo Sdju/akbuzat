@@ -389,23 +389,21 @@ impl Instance {
             return Err("startup cooldown".into());
         }
         self.endpoint.prepare()?;
-        if !self.app.permissions.is_empty() {
+        if self.runtime_dir.is_some() || !self.app.permissions.is_empty() {
             let dir = self
                 .runtime_dir
                 .clone()
                 .ok_or("missing approval directory")?;
             let app = self.app.clone();
             let (permissions, scope) = tokio::task::spawn_blocking(move || {
-                use akbuzat_core::permissions::{SECRETS_READ, SECRETS_WRITE};
-                let permissions = crate::approvals::effective(&crate::approvals::read(&dir), &app);
-                let scope = if permissions
-                    .iter()
-                    .any(|p| matches!(p.as_str(), "admin" | SECRETS_READ | SECRETS_WRITE))
-                {
-                    crate::approvals::secret_scope(&dir, &app).ok()
+                let permissions = if app.permissions.is_empty() {
+                    Vec::new()
                 } else {
-                    None
+                    crate::approvals::effective(&crate::approvals::read(&dir), &app)
                 };
+                // A running app may request its first secrets grant later. Bind the
+                // namespace now, before the executable on disk can change.
+                let scope = crate::approvals::secret_scope(&dir, &app).ok();
                 (permissions, scope)
             })
             .await?;

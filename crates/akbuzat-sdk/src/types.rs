@@ -379,3 +379,29 @@ pub struct AppOpenResult {
     pub id: String,
     pub url: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutState {
+    pub app: String,
+    pub id: String,
+    pub keys: String,
+    pub mode: akbuzat_core::shortcut::ShortcutMode,
+    pub dynamic: bool,
+    pub status: String,
+    #[serde(default)]
+    pub held: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShortcutActionEvent {
+    pub app: String,
+    pub shortcut: String,
+    pub id: String,
+    #[serde(default)]
+    pub data: Value,
+    pub phase: String,
+    #[serde(default)]
+    pub reason: Option<String>,
+}

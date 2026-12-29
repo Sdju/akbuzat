@@ -672,12 +672,15 @@ akbuzat notifications close job-42
 
 ## Глобальные сочетания
 
-На Linux с KDE Akbuzat регистрирует сочетания через KGlobalAccel. Они работают
-при закрытой вкладке. Для отключения задайте демону `AKBUZAT_NO_SHORTCUTS=1`.
-На остальных платформах регистрации получают статус `unavailable`.
+На Linux Akbuzat регистрирует сочетания через KDE KGlobalAccel (`org.kde.kglobalaccel`)
+или через XDG Desktop Portal (`org.freedesktop.portal.GlobalShortcuts`) на других
+рабочих столах Wayland/X11. Они работают при закрытой вкладке. Для отключения
+задайте демону `AKBUZAT_NO_SHORTCUTS=1`. На остальных платформах регистрации
+получают статус `unavailable`.
 
-Для вызова палитры добавьте в запись приложения в `akbuzat.toml` следующие поля
-и подтвердите право `shortcuts.manage` через `permissions`.
+Для вызова палитры или удержания клавиши (например, диктовки) добавьте в запись
+приложения в `akbuzat.toml` следующие поля и подтвердите право `shortcuts.manage`
+через `permissions`.
 
 ```toml
 permissions = ["shortcuts.manage"]
@@ -688,6 +691,12 @@ keys = "Ctrl+Alt+Space"
 action = { type = "event", id = "palette.toggle" }
 
 [[apps.shortcuts]]
+id = "dictate"
+keys = "Ctrl+Alt+D"
+mode = "hold"
+action = { type = "event", id = "dictate" }
+
+[[apps.shortcuts]]
 id = "open"
 keys = "Ctrl+Alt+P"
 action = { type = "open_url", path = "/" }
@@ -695,56 +704,85 @@ action = { type = "open_url", path = "/" }
 
 Статические сочетания остаются после остановки процесса. Действия `open_url`,
 `app_start`, `app_stop`, `app_restart` выполняет сам демон по настройке оператора.
+Режим `mode = "hold"` допустим только для `action = { type = "event", ... }`.
 Для `event` требуется подтверждённое право. Демон запускает приложение
 с зависимостями и ждёт подписку на `shortcuts.action.<app_id>`. До 32 событий
 хранятся в памяти текущего запуска до 30 секунд с момента нажатия. Событие
 получает одно WebSocket-соединение приложения. При обрыве во время отправки
 повторной доставки и подтверждения обработки нет. Источник — `@shortcuts`.
 
-В серверном коде приложения можно добавить сочетание на время запуска.
-В этом случае ID сочетания совпадает с ID события.
+В событиях `shortcuts.action.<app_id>` передаётся поле `phase`: `"pressed"` или
+`"released"`. Для режима `trigger` (по умолчанию) приходит только `"pressed"`.
+Для режима `hold` демон подавляет автоповтор клавиатуры пока клавиша удерживается,
+отправляет `"released"` с `reason: "released"` при отпускании и гарантированно
+отправляет синтетический `"released"` (`reason`: `"unregistered"`, `"reassigned"`
+или `"lost"`) при удалении регистрации, смене клавиш, потере доступа к бэкенду
+или остановке демона во время удержания.
+
+В серверном коде приложения можно проверить возможности бэкенда и добавить
+сочетание на время запуска. В этом случае ID сочетания совпадает с ID события.
 
 ```ts
 import { createClient } from '@akbuzat/sdk'
 
 const api = createClient()
-const subscription = await api.shortcuts.onAction(({ id }) => {
+const caps = await api.shortcuts.capabilities()
+const subscription = await api.shortcuts.onAction(({ id, phase, reason }) => {
   if (id === 'palette.toggle') togglePalette()
-  if (id === 'search') openSearch()
+  if (id === 'dictate') {
+    if (phase === 'pressed') startDictation()
+    if (phase === 'released') stopDictation(reason)
+  }
 })
 await api.shortcuts.register({ id: 'search', keys: 'Super+Shift+F' })
+if (caps.features.hold) {
+  await api.shortcuts.register({ id: 'dictate', keys: 'Ctrl+Alt+D', mode: 'hold' })
+}
 console.log(await api.shortcuts.list())
 // При отключении функции
 await api.shortcuts.unregister('search')
 subscription.close()
 ```
 
-RPC `shortcuts.register` принимает `id` и `keys`, возвращает `true` при принятии
+RPC `shortcuts.capabilities` без параметров (доступно оператору и приложению с
+`shortcuts.manage`) возвращает объект `{ available, backend, features, reason? }`,
+где `backend` — `"kglobalaccel"`, `"portal"` или `"none"`, а `features` раздельно
+отражает поддержку `register`, `hold`, `capture`, `mouse` и `scancodes` текущим
+адаптером.
+
+RPC `shortcuts.register` принимает `id`, `keys` и необязательный `mode`
+(`"trigger"` по умолчанию или `"hold"`), возвращает `true` при принятии
 запроса. Повторный вызов меняет сочетание. `shortcuts.unregister` принимает `id`
 и возвращает признак удаления. Оба метода доступны только самому приложению
 с правом `shortcuts.manage`. Статические записи можно изменить через конфигурацию.
 При остановке или отзыве права динамические регистрации удаляются.
 
 `shortcuts.list` без параметров возвращает массив записей с полями `app`, `id`,
-`keys`, `dynamic`, `status`. Оператор видит все записи, приложение — свои.
+`keys`, `mode`, `dynamic`, `status`, `held`. Оператор видит все записи, приложение — свои.
 Проверяйте статус после асинхронной регистрации. Возможны `pending`, `active`,
-`denied` (нет разрешения), `conflict` (занято), `rejected` (KDE отклонил
-назначение), `unavailable` (нет доступа к KGlobalAccel).
+`denied` (нет разрешения), `conflict` (занято), `rejected` (бэкенд или пользователь
+отклонил назначение), `unavailable` (нет доступного бэкенда).
 
 ```sh
+akbuzat shortcuts capabilities
 akbuzat shortcuts list
 # Из окружения приложения с AKBUZAT_API и AKBUZAT_TOKEN
 akbuzat shortcuts register search 'Super+Shift+F'
+akbuzat shortcuts register dictate 'Ctrl+Alt+D' --mode hold
 akbuzat shortcuts unregister search
 ```
 
 На приложение допускается до 32 сочетаний. Используйте хотя бы один из
 `Ctrl`, `Alt`, `Super`, при необходимости `Shift`, затем латинскую букву,
-цифру, `Space` или `F1`–`F24`. При регистрации TOML имеет приоритет над
-динамическими настройками и сохранёнными назначениями компонента в KDE.
-При равном приоритете порядок определяется по ID приложения и сочетания.
-Занятые другими компонентами клавиши не переназначаются. Демон повторяет
-проверку таких сочетаний каждые 15 секунд.
+цифру, `Space`, `F1`–`F24`, навигационные/служебные клавиши (`Enter`/`Return`,
+`Tab`, `Escape`, `Backspace`, `Delete`, `Insert`, `Home`, `End`, `PageUp`,
+`PageDown`, `Up`, `Down`, `Left`, `Right`, `Pause`, `PrintScreen`) или знаки
+пунктуации (`Minus`, `Equal`, `BracketLeft`, `BracketRight`, `Backslash`,
+`Semicolon`, `Quote`, `Comma`, `Period`, `Slash`, `Grave`). При регистрации TOML
+имеет приоритет над динамическими настройками и сохранёнными назначениями
+компонента в KDE. При равном приоритете порядок определяется по ID приложения и
+сочетания. Занятые другими компонентами клавиши не переназначаются. Демон
+повторяет проверку таких сочетаний каждые 15 секунд.
 
 ## Системный трей
 

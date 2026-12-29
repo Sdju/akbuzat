@@ -295,9 +295,19 @@ pub enum NotificationCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum ShortcutCommand {
+    /// Inspect global shortcut backend capabilities and feature support.
+    Capabilities,
     List,
-    Register { id: String, keys: String },
-    Unregister { id: String },
+    Register {
+        id: String,
+        keys: String,
+        /// Trigger mode: `trigger` (default) or `hold` (press and release phases).
+        #[arg(long)]
+        mode: Option<String>,
+    },
+    Unregister {
+        id: String,
+    },
 }
 
 pub async fn execute(cli: Cli) -> Result<()> {
@@ -429,10 +439,16 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Shortcuts { command } => {
             use serde_json::json;
             match command {
+                ShortcutCommand::Capabilities => {
+                    ctx.call("shortcuts.capabilities", json!({})).await
+                }
                 ShortcutCommand::List => ctx.call("shortcuts.list", json!({})).await,
-                ShortcutCommand::Register { id, keys } => {
-                    ctx.call("shortcuts.register", json!({ "id": id, "keys": keys }))
-                        .await
+                ShortcutCommand::Register { id, keys, mode } => {
+                    let mut params = json!({ "id": id, "keys": keys });
+                    if let Some(mode) = mode {
+                        params["mode"] = json!(mode);
+                    }
+                    ctx.call("shortcuts.register", params).await
                 }
                 ShortcutCommand::Unregister { id } => {
                     ctx.call("shortcuts.unregister", json!({ "id": id })).await

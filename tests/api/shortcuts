@@ -1,0 +1,14 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+cargo test --locked -p akbuzat-core --lib shortcut
+cargo test --locked -p akbuzat-daemon --lib shortcuts
+
+if command -v dbus-run-session >/dev/null 2>&1; then
+  dbus-run-session -- cargo test --locked -p akbuzat-daemon --lib shortcut_kde_hold_press_release_and_owner_loss -- --ignored
+  dbus-run-session -- cargo test --locked -p akbuzat-daemon --lib shortcut_portal_hold_press_release -- --ignored
+  dbus-run-session -- cargo test --locked -p akbuzat-daemon --lib shortcut_retries_external_conflict_with_active_binding -- --ignored
+else
+  echo "dbus-run-session not found; skipping isolated D-Bus backend tests" >&2
+fi

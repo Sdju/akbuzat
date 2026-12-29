@@ -469,6 +469,35 @@ class _NotificationsNamespace:
         return self._client.rpc("notifications.close", {"id": id})
 
 
+class _ShortcutsNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def capabilities(self) -> dict[str, Any]:
+        return self._client.rpc("shortcuts.capabilities", {})
+
+    def list(self) -> list[dict[str, Any]]:
+        return self._client.rpc("shortcuts.list", {})
+
+    def register(self, id: str, keys: str, *, mode: str | None = None) -> bool:
+        params: dict[str, Any] = {"id": id, "keys": keys}
+        if mode is not None:
+            params["mode"] = mode
+        return self._client.rpc("shortcuts.register", params)
+
+    def unregister(self, id: str) -> bool:
+        return self._client.rpc("shortcuts.unregister", {"id": id})
+
+    def subscribe_actions(self) -> Iterator[dict[str, Any]]:
+        target_app = self._client.app_id or self._client.self.get().get("app")
+        if not target_app:
+            raise AkbuzatConfigError("Missing AKBUZAT_APP_ID for shortcuts.subscribe_actions")
+        sub = self._client.events.subscribe(f"shortcuts.action.{target_app}")
+        with sub:
+            for msg in sub:
+                yield msg["data"]
+
+
 class _PermissionsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -628,6 +657,7 @@ class AkbuzatClient:
         self.shell = _ShellNamespace(self)
         self.launch = _LaunchNamespace(self)
         self.notifications = _NotificationsNamespace(self)
+        self.shortcuts = _ShortcutsNamespace(self)
         self.permissions = _PermissionsNamespace(self)
         self.tray = _TrayNamespace(self)
         self.clients = _ClientsNamespace(self)

@@ -235,6 +235,12 @@ async function startMockDaemon(expectedToken = 'test-token') {
           available: false,
           tray: { title: params.title ?? 'My IDE' },
         }
+      case 'shortcuts.capabilities':
+        return {
+          available: true,
+          backend: 'kglobalaccel',
+          features: { register: true, hold: true, capture: false, mouse: false, scancodes: false },
+        }
       case 'shortcuts.list':
         return []
       case 'permissions.query':
@@ -581,8 +587,10 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       )
       assert.equal(await client.notifications.show({ id: 'job', title: 'Done', action: { type: 'open_url', path: '/jobs' } }), true)
       assert.equal(await client.notifications.close('job'), true)
+      assert.equal((await client.shortcuts.capabilities()).backend, 'kglobalaccel')
+      assert.equal((await client.shortcuts.capabilities()).features.hold, true)
       assert.deepEqual(await client.shortcuts.list(), [])
-      assert.equal(await client.shortcuts.register({ id: 'palette', keys: 'Ctrl+Alt+Space' }), true)
+      assert.equal(await client.shortcuts.register({ id: 'palette', keys: 'Ctrl+Alt+Space', mode: 'hold' }), true)
       assert.equal(await client.shortcuts.unregister('palette'), true)
 
       await assert.rejects(

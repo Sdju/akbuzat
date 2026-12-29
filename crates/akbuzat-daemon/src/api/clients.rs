@@ -138,6 +138,7 @@ mod tests {
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             shortcuts_changed: Default::default(),
+            shortcut_capabilities: Default::default(),
             tray: crate::tray::TrayManager::noop(&[]),
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),

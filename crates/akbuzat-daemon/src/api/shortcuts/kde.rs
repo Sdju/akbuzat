@@ -1,10 +1,19 @@
 use super::*;
 use akbuzat_core::Result;
 use futures_util::StreamExt;
-use std::collections::HashSet;
 use zbus::{zvariant::OwnedObjectPath, Connection, Proxy};
 
 const SERVICE: &str = "org.kde.kglobalaccel";
+
+pub(super) async fn probe(bus: &Connection) -> bool {
+    let Ok(dbus) = zbus::fdo::DBusProxy::new(bus).await else {
+        return false;
+    };
+    let Ok(name) = zbus::names::BusName::try_from(SERVICE) else {
+        return false;
+    };
+    dbus.name_has_owner(name).await.unwrap_or(false)
+}
 
 async fn release(proxy: &Proxy<'_>, component: &str, name: &str) {
     if let Err(err) = proxy
@@ -13,37 +22,6 @@ async fn release(proxy: &Proxy<'_>, component: &str, name: &str) {
     {
         eprintln!("KGlobalAccel unregister {name}: {err}");
     }
-}
-
-// Static events may start a stopped app, so check the signed grant even before
-// the app has a session token. Built-in actions come directly from operator TOML.
-async fn desired_bindings(api: &Api) -> Result<BTreeMap<String, Binding>> {
-    let bindings = snapshot(api);
-    let mut grants = HashSet::new();
-    if bindings
-        .iter()
-        .any(|b| !b.dynamic && matches!(b.spec.action, TrayAction::Event { .. }))
-    {
-        grants = approved_apps(api.control.clone()).await?;
-    }
-    let mut desired = BTreeMap::new();
-    let mut used = HashSet::new();
-    for b in bindings {
-        if !b.dynamic
-            && matches!(b.spec.action, TrayAction::Event { .. })
-            && !grants.contains(&b.app)
-        {
-            b.status("denied");
-            continue;
-        }
-        let code = b.spec.validate()?;
-        if !used.insert(code) {
-            b.status("conflict");
-            continue;
-        }
-        desired.insert(format!("{}:{}", b.app, b.spec.id), b);
-    }
-    Ok(desired)
 }
 
 async fn sync(
@@ -57,10 +35,11 @@ async fn sync(
     let unchanged = |name: &String, old: &Binding| {
         desired
             .get(name)
-            .is_some_and(|b| b.spec.keys == old.spec.keys)
+            .is_some_and(|b| b.spec.keys == old.spec.keys && b.spec.mode == old.spec.mode)
     };
     for (name, old) in active.iter() {
         if !unchanged(name, old) {
+            old.release_if_held(api, "lost");
             release(proxy, component, name).await;
         }
     }
@@ -122,19 +101,24 @@ pub(super) async fn serve(api: &Arc<Api>, stop: &mut oneshot::Receiver<()>) -> R
         let path: OwnedObjectPath = proxy.call("getComponent", &(component.as_str(),)).await?;
         let target = Proxy::new(&bus, SERVICE, path, "org.kde.kglobalaccel.Component").await?;
         let mut pressed = target.receive_signal("globalShortcutPressed").await?;
+        let mut released = target.receive_signal("globalShortcutReleased").await?;
         for binding in active.values() {
             binding.status("active");
         }
         loop {
             tokio::select! {
                 _ = &mut *stop => {
-                    for name in active.keys() {
+                    for (name, binding) in &active {
+                        binding.release_if_held(api, "lost");
                         release(&proxy, &component, name).await;
                     }
                     return Ok(());
                 },
                 _ = tokio::time::sleep_until(deadline), if retry => break,
                 _ = owner.next() => {
+                    for binding in active.values() {
+                        binding.release_if_held(api, "lost");
+                    }
                     active.clear();
                     break;
                 },
@@ -153,6 +137,23 @@ pub(super) async fn serve(api: &Arc<Api>, stop: &mut oneshot::Receiver<()>) -> R
                         tokio::spawn(async move {
                             let _slot = slot;
                             binding.fire(api, until).await;
+                        });
+                    }
+                },
+                msg = released.next() => {
+                    let msg = msg.ok_or("shortcut release stream closed")?;
+                    let (source, id, _): (String, String, i64) = msg.body()?;
+                    if source != component { continue; }
+                    if let Some(binding) = active.get(&id).cloned() {
+                        let Ok(slot) = slots.clone().try_acquire_owned() else {
+                            eprintln!("shortcut queue full");
+                            continue;
+                        };
+                        let api = api.clone();
+                        let until = Instant::now() + Duration::from_secs(30);
+                        tokio::spawn(async move {
+                            let _slot = slot;
+                            binding.release(api, until, "released").await;
                         });
                     }
                 }
@@ -178,6 +179,7 @@ async fn conflicts_and_denied_events_do_not_replace_static_bindings() {
             id: "start".into(),
             keys: "Alt+Ctrl+p".into(),
             action: TrayAction::AppStart,
+            mode: ShortcutMode::Trigger,
         },
         Shortcut {
             id: "event".into(),
@@ -186,6 +188,7 @@ async fn conflicts_and_denied_events_do_not_replace_static_bindings() {
                 id: "test".into(),
                 data: None,
             },
+            mode: ShortcutMode::Trigger,
         },
     ]);
     api.sessions

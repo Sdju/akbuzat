@@ -77,9 +77,10 @@ impl Api {
             "notifications.show" | "notifications.close" => {
                 self.notifications_rpc(caller, method, params).await
             }
-            "shortcuts.list" | "shortcuts.register" | "shortcuts.unregister" => {
-                self.shortcuts_rpc(caller, method, params)
-            }
+            "shortcuts.capabilities"
+            | "shortcuts.list"
+            | "shortcuts.register"
+            | "shortcuts.unregister" => self.shortcuts_rpc(caller, method, params),
             "storage.info" | "storage.getUserFolder" | "storage.getAppFolder" => {
                 self.storage_rpc(caller, method, params).await
             }
@@ -127,6 +128,7 @@ pub(super) mod tests {
             events: broadcast::channel(8).0,
             client: reqwest::Client::new(),
             shortcuts_changed: Default::default(),
+            shortcut_capabilities: Default::default(),
             tray: crate::tray::TrayManager::noop(&[]),
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),

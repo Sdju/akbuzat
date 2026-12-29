@@ -8,7 +8,7 @@ Akbuzat предоставляет три официальных SDK-пакет�
 | **Python** (3.10+, sync + asyncio) | `akbuzat` | [sdk/python/](../sdk/python/) | 0 runtime-зависимостей | [sdk/python/README.md](../sdk/python/README.md) |
 | **Rust** (Tokio) | `akbuzat-sdk` | [crates/akbuzat-sdk/](../crates/akbuzat-sdk/) | Workspace crates | [crates/akbuzat-sdk/README.md](../crates/akbuzat-sdk/README.md) |
 
-Для [глобальных сочетаний](api.md#глобальные-сочетания) в TypeScript есть `api.shortcuts`. В Rust и Python используйте прямые RPC-вызовы и подписку на события.
+Для [глобальных сочетаний](api.md#глобальные-сочетания) во всех трёх SDK доступны методы `capabilities`, `list`, `register` (с опциональным `mode: "trigger" | "hold"`), `unregister` и подписка на события `shortcuts.action.<app_id>`.
 
 ## Ключевые возможности всех пакетов
 
@@ -30,6 +30,7 @@ Akbuzat предоставляет три официальных SDK-пакет�
    - [Нативные диалоги](api.md#нативные-диалоги). В TypeScript доступны `client.dialogs.pickDirectory(opts)`, `openFiles(opts)` и `saveFile(opts)`; в Python (sync и asyncio) — `client.dialogs.pick_directory(...)`, `open_files(...)` и `save_file(...)`; в Rust — `dialogs_pick_directory`, `dialogs_open_files` и `dialogs_save_file`.
    - [Открытие ссылок и файлов](api.md#открытие-ссылок-и-файлов). В TypeScript доступны `client.shell.openExternal(url)`, `openPath(path)`, `showItemInFolder(path)` и `trashItem(path)`; в Python (sync и asyncio) — `client.shell.open_external(url)`, `open_path(path)`, `show_item_in_folder(path)` и `trash_item(path)`; в Rust — `shell_open_external`, `shell_open_path`, `shell_show_item_in_folder` и `shell_trash_item`.
    - [Повторный запуск и URL-схемы](api.md#повторный-запуск-и-url-схемы). В TypeScript доступны `client.launch.info(app?)`, `isProtocolRegistered(scheme, app?)`, `registerProtocol(id, scheme)`, `unregisterProtocol(id, scheme)`, `dispatch(params)` и подписка `onLaunch(handler)`; в Python (sync и asyncio) — `client.launch.info`, `is_protocol_registered`, `register_protocol`, `unregister_protocol` и `dispatch`; в Rust — `launch_info`, `launch_is_protocol_registered`, `launch_register_protocol`, `launch_unregister_protocol`, `launch_dispatch` и `launch_subscribe`.
+   - [Глобальные сочетания](api.md#глобальные-сочетания). В TypeScript доступны `client.shortcuts.capabilities()`, `list()`, `register({ id, keys, mode })`, `unregister(id)` и `onAction(handler)`; в Python (sync и asyncio) — `client.shortcuts.capabilities()`, `list()`, `register(id, keys, mode=...)`, `unregister(id)` и `subscribe_actions()`; в Rust — `shortcuts_capabilities`, `shortcuts_list`, `shortcuts_register`, `shortcuts_register_with_mode`, `shortcuts_unregister` и `shortcuts_subscribe`.
    - [Системные уведомления](api.md#системные-уведомления) в Linux. TypeScript — `api.notifications.show({ id, title, body, action })` и `api.notifications.close(id)`. Python (sync и asyncio) — `client.notifications.show(id, title, body=..., path=...)` и `client.notifications.close(id)`. Rust — `client.notifications_show(&message)` с типом `akbuzat_sdk::Notification` и `client.notifications_close(id)`.
    - `tray.*` (`list`, `get`, `set`, `clear`, `onAction` / `subscribe_actions`, хелперы для PNG-иконок и меню)
    - `clients.*` (`list`, `pair`, `revoke`, `qr`)

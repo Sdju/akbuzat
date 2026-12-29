@@ -162,7 +162,7 @@ export interface AppConfig {
   compose?: ComposeConfig
   static?: StaticConfig
   tray?: TraySpec
-  shortcuts?: Array<{ id: string; keys: string; action: TrayAction }>
+  shortcuts?: Array<{ id: string; keys: string; action: TrayAction; mode?: ShortcutMode }>
   domain?: string
   aliases?: string[]
   wildcard?: boolean
@@ -410,12 +410,35 @@ export interface NotificationSpec {
   action?: { type: 'open_url'; path: string }
 }
 
+export type ShortcutMode = 'trigger' | 'hold'
+
+export type ShortcutPhase = 'pressed' | 'released'
+
+export type ShortcutReleaseReason = 'released' | 'unregistered' | 'reassigned' | 'lost'
+
+export interface ShortcutFeatureSupport {
+  register: boolean
+  hold: boolean
+  capture: boolean
+  mouse: boolean
+  scancodes: boolean
+}
+
+export interface ShortcutCapabilities {
+  available: boolean
+  backend: 'kglobalaccel' | 'portal' | 'none' | (string & {})
+  features: ShortcutFeatureSupport
+  reason?: string
+}
+
 export interface ShortcutState {
   app: string
   id: string
   keys: string
+  mode: ShortcutMode
   dynamic: boolean
   status: 'pending' | 'active' | 'conflict' | 'rejected' | 'unavailable' | 'denied'
+  held: boolean
 }
 
 export interface ShortcutActionEvent<T = unknown> {
@@ -423,6 +446,8 @@ export interface ShortcutActionEvent<T = unknown> {
   shortcut: string
   id: string
   data: T | null
+  phase: ShortcutPhase
+  reason?: ShortcutReleaseReason
 }
 
 export interface LaunchPayload {

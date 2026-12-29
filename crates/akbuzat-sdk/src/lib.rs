@@ -28,6 +28,7 @@ pub use akbuzat_core::notification::{Notification, NotificationAction};
 pub use akbuzat_core::shell::{
     OpenExternalRequest, OpenPathRequest, ShowItemInFolderRequest, TrashItemRequest,
 };
+pub use akbuzat_core::shortcut::{ShortcutCapabilities, ShortcutFeatureSupport, ShortcutMode};
 pub use akbuzat_core::storage::{AppFolder, UserFolder};
 pub use client::AkbuzatClient;
 pub use env::{is_running_in_akbuzat, parse_app_endpoint, AkbuzatEnv, AppEndpoint, Credentials};
@@ -158,6 +159,27 @@ mod tests {
                 "coldStart": false,
                 "openedBrowser": false
             })),
+            "shortcuts.capabilities" => Ok(json!({
+                "available": true,
+                "backend": "kglobalaccel",
+                "features": {
+                    "register": true,
+                    "hold": true,
+                    "capture": false,
+                    "mouse": false,
+                    "scancodes": false
+                }
+            })),
+            "shortcuts.list" => Ok(json!([{
+                "app": "myide",
+                "id": "dictate",
+                "keys": "Ctrl+Alt+Space",
+                "mode": "hold",
+                "dynamic": true,
+                "status": "active",
+                "held": false
+            }])),
+            "shortcuts.register" | "shortcuts.unregister" => Ok(json!(true)),
             "apps.list" => Ok(json!(["myide", "postgres"])),
             "desktop.install" | "desktop.uninstall" => Ok(json!({
                 "id": params["id"], "installed": method == "desktop.install", "changed": true
@@ -480,6 +502,20 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(dispatched["app"], "myide");
+        let caps = client.shortcuts_capabilities().await.unwrap();
+        assert!(caps.available);
+        assert_eq!(caps.backend, "kglobalaccel");
+        assert!(caps.features.hold);
+        assert!(!caps.features.capture);
+        assert!(client
+            .shortcuts_register_with_mode("dictate", "Ctrl+Alt+Space", ShortcutMode::Hold)
+            .await
+            .unwrap());
+        let list = client.shortcuts_list().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].mode, ShortcutMode::Hold);
+        assert!(!list[0].held);
+        assert!(client.shortcuts_unregister("dictate").await.unwrap());
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
         assert!(client.desktop_install("myide").await.unwrap().installed);
         assert_eq!(client.apps_open("myide").await.unwrap().id, "myide");

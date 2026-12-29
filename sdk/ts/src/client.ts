@@ -52,8 +52,10 @@ import type {
   ProtocolStatus,
   SaveFileOptions,
   SaveFileResult,
-  ShortcutState,
   ShortcutActionEvent,
+  ShortcutCapabilities,
+  ShortcutMode,
+  ShortcutState,
   TrayActionEvent,
   TrayListResponse,
   UserFolderName,
@@ -408,9 +410,13 @@ export class AkbuzatClient implements Disposable {
   }
 
   readonly shortcuts = {
+    capabilities: () => this.rpc<ShortcutCapabilities>('shortcuts.capabilities'),
     list: () => this.rpc<ShortcutState[]>('shortcuts.list'),
-    register: ({ id, keys }: { id: string; keys: string }) =>
-      this.rpc<boolean>('shortcuts.register', { id, keys }),
+    register: ({ id, keys, mode }: { id: string; keys: string; mode?: ShortcutMode }) =>
+      this.rpc<boolean>(
+        'shortcuts.register',
+        mode === undefined ? { id, keys } : { id, keys, mode }
+      ),
     unregister: (id: string) => this.rpc<boolean>('shortcuts.unregister', { id }),
     onAction: <T = unknown>(
       handler: (event: ShortcutActionEvent<T>) => void,

@@ -160,6 +160,7 @@ pub(crate) struct Api {
     pub(crate) events: broadcast::Sender<Value>,
     pub(crate) client: reqwest::Client,
     shortcuts_changed: Arc<tokio::sync::Notify>,
+    pub(crate) shortcut_capabilities: RwLock<akbuzat_core::shortcut::ShortcutCapabilities>,
     pub(crate) tray: Arc<TrayManager>,
     pub(crate) autostart: Arc<AutostartManager>,
     pub(crate) allowed_ui_hosts: RwLock<HashSet<String>>,
@@ -241,6 +242,7 @@ pub fn router(
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
         shortcuts_changed: Default::default(),
+        shortcut_capabilities: Default::default(),
         tray,
         autostart,
         allowed_ui_hosts: RwLock::new(allowed_ui_hosts),

@@ -665,4 +665,51 @@ impl AkbuzatClient {
         self.events_subscribe(format!("launch.received.{app}"))
             .await
     }
+
+    // -------------------------------------------------------------------------
+    // Global Shortcuts (`shortcuts.*`)
+    // -------------------------------------------------------------------------
+
+    pub async fn shortcuts_capabilities(&self) -> SdkResult<crate::ShortcutCapabilities> {
+        self.rpc("shortcuts.capabilities", json!({})).await
+    }
+
+    pub async fn shortcuts_list(&self) -> SdkResult<Vec<crate::ShortcutState>> {
+        self.rpc("shortcuts.list", json!({})).await
+    }
+
+    pub async fn shortcuts_register(&self, id: &str, keys: &str) -> SdkResult<bool> {
+        self.rpc("shortcuts.register", json!({ "id": id, "keys": keys }))
+            .await
+    }
+
+    pub async fn shortcuts_register_with_mode(
+        &self,
+        id: &str,
+        keys: &str,
+        mode: crate::ShortcutMode,
+    ) -> SdkResult<bool> {
+        self.rpc(
+            "shortcuts.register",
+            json!({ "id": id, "keys": keys, "mode": mode.as_str() }),
+        )
+        .await
+    }
+
+    pub async fn shortcuts_unregister(&self, id: &str) -> SdkResult<bool> {
+        self.rpc("shortcuts.unregister", json!({ "id": id })).await
+    }
+
+    pub async fn shortcuts_subscribe(
+        &self,
+    ) -> SdkResult<EventSubscription<crate::ShortcutActionEvent>> {
+        let app = match self.app_id() {
+            Some(id) => id.to_owned(),
+            None => self.self_get().await?.app.ok_or_else(|| {
+                SdkError::Config("missing AKBUZAT_APP_ID for shortcuts_subscribe".into())
+            })?,
+        };
+        self.events_subscribe(format!("shortcuts.action.{app}"))
+            .await
+    }
 }

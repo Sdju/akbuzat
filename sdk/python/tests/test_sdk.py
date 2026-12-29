@@ -415,6 +415,36 @@ class MockDaemon:
                     "openedBrowser": False,
                 }
             )
+        if method == "shortcuts.capabilities":
+            return ok(
+                {
+                    "available": True,
+                    "backend": "kglobalaccel",
+                    "features": {
+                        "register": True,
+                        "hold": True,
+                        "capture": False,
+                        "mouse": False,
+                        "scancodes": False,
+                    },
+                }
+            )
+        if method == "shortcuts.list":
+            return ok(
+                [
+                    {
+                        "app": "myide",
+                        "id": "dictate",
+                        "keys": "Ctrl+Alt+Space",
+                        "mode": "hold",
+                        "dynamic": True,
+                        "status": "active",
+                        "held": False,
+                    }
+                ]
+            )
+        if method in ("shortcuts.register", "shortcuts.unregister"):
+            return ok(True)
         if method == "secrets.set":
             return ok(params == {"name": "key", "value": "fixture"})
         if method in ("secrets.available", "secrets.delete"):
@@ -531,6 +561,11 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
             client.launch.dispatch("myide", url="projector://open?path=/tmp/demo")["app"]
             == "myide"
         )
+        assert client.shortcuts.capabilities()["backend"] == "kglobalaccel"
+        assert client.shortcuts.capabilities()["features"]["hold"] is True
+        assert client.shortcuts.register("dictate", "Ctrl+Alt+Space", mode="hold") is True
+        assert client.shortcuts.list()[0]["mode"] == "hold"
+        assert client.shortcuts.unregister("dictate") is True
         tray_state = client.tray.set(
             title="My IDE",
             icon=tray_icon_from_png_bytes(b"\x89PNG"),
@@ -596,6 +631,10 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert (
                 await client.launch.dispatch("myide", url="projector://open?path=/tmp/demo")
             )["app"] == "myide"
+            assert (await client.shortcuts.capabilities())["backend"] == "kglobalaccel"
+            assert await client.shortcuts.register("dictate", "Ctrl+Alt+Space", mode="hold") is True
+            assert (await client.shortcuts.list())[0]["mode"] == "hold"
+            assert await client.shortcuts.unregister("dictate") is True
             assert await client.notifications.show("job", "Done") is True
             assert await client.notifications.close("job") is True
             assert (await client.desktop.install("myide"))["installed"]

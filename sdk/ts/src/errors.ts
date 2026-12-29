@@ -28,6 +28,8 @@ export const RpcErrorCode = {
   DESKTOP_CONFLICT: -32019,
   PERMISSION_REQUEST_LIMIT: -32020,
   STORAGE_UNAVAILABLE: -32021,
+  DIALOGS_UNAVAILABLE: -32022,
+  DIALOG_BUSY: -32023,
 } as const
 
 export type RpcErrorCodeValue = (typeof RpcErrorCode)[keyof typeof RpcErrorCode] | number

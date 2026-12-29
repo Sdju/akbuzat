@@ -33,6 +33,7 @@ export class RpcTransport {
   readonly apiUrl: string
   readonly token: string
   readonly defaultTimeoutMs: number
+  private readonly dialogTimeoutMs: number
   readonly autoReconnect: boolean
   readonly reconnectDelayMs: number
   private readonly fetchImpl: typeof globalThis.fetch
@@ -57,6 +58,7 @@ export class RpcTransport {
   }) {
     this.apiUrl = options.apiUrl
     this.token = options.token
+    this.dialogTimeoutMs = options.timeoutMs ?? 330_000
     this.defaultTimeoutMs = options.timeoutMs ?? 60_000
     this.autoReconnect = options.autoReconnect ?? true
     this.reconnectDelayMs = options.reconnectDelayMs ?? 500
@@ -69,7 +71,8 @@ export class RpcTransport {
     options: RpcCallOptions = {}
   ): Promise<T> {
     const id = ++this.nextId
-    const timeoutMs = options.timeoutMs ?? this.defaultTimeoutMs
+    const timeoutMs = options.timeoutMs ??
+      (method.startsWith('dialogs.') ? this.dialogTimeoutMs : this.defaultTimeoutMs)
     const timeoutSignal = AbortSignal.timeout(timeoutMs)
     const signal = options.signal
       ? AbortSignal.any([options.signal, timeoutSignal])

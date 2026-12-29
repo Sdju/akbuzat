@@ -40,6 +40,12 @@ import type {
   SubscribeOptions,
   Subscription,
   NotificationSpec,
+  OpenFilesOptions,
+  OpenFilesResult,
+  PickDirectoryOptions,
+  PickDirectoryResult,
+  SaveFileOptions,
+  SaveFileResult,
   ShortcutState,
   ShortcutActionEvent,
   TrayActionEvent,
@@ -344,6 +350,15 @@ export class AkbuzatClient implements Disposable {
       this.rpc<string>('storage.getUserFolder', { name }),
     getAppFolder: (name: AppFolderName) =>
       this.rpc<string>('storage.getAppFolder', { name }),
+  }
+
+  readonly dialogs = {
+    pickDirectory: (options: PickDirectoryOptions = {}) =>
+      this.rpc<PickDirectoryResult>('dialogs.pickDirectory', { ...options }),
+    openFiles: (options: OpenFilesOptions = {}) =>
+      this.rpc<OpenFilesResult>('dialogs.openFiles', { ...options }),
+    saveFile: (options: SaveFileOptions = {}) =>
+      this.rpc<SaveFileResult>('dialogs.saveFile', { ...options }),
   }
 
   readonly notifications = {

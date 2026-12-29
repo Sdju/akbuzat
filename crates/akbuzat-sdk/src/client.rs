@@ -32,6 +32,7 @@ struct ClientInner {
     app_id: Option<String>,
     env: AkbuzatEnv,
     http: reqwest::Client,
+    timeout: Option<Duration>,
     next_id: AtomicU64,
 }
 
@@ -44,15 +45,18 @@ pub struct AkbuzatClient {
 impl AkbuzatClient {
     /// Builds a client from resolved [`Credentials`].
     pub fn from_credentials(creds: Credentials) -> SdkResult<Self> {
-        Self::from_credentials_with_timeout(creds, Duration::from_secs(60))
+        Self::build(creds, None)
     }
 
     /// Builds a client from resolved [`Credentials`] and a custom HTTP request timeout.
     pub fn from_credentials_with_timeout(creds: Credentials, timeout: Duration) -> SdkResult<Self> {
+        Self::build(creds, Some(timeout))
+    }
+
+    fn build(creds: Credentials, timeout: Option<Duration>) -> SdkResult<Self> {
         let http = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(timeout)
             .build()
             .map_err(|err| SdkError::Transport {
                 message: format!("failed to build HTTP client: {err}"),
@@ -65,6 +69,7 @@ impl AkbuzatClient {
                 app_id: creds.app_id,
                 env: creds.env,
                 http,
+                timeout,
                 next_id: AtomicU64::new(1),
             }),
         })
@@ -121,6 +126,11 @@ impl AkbuzatClient {
             .inner
             .http
             .post(&self.inner.api_url)
+            .timeout(
+                self.inner
+                    .timeout
+                    .unwrap_or_else(|| akbuzat_core::rpc::default_http_timeout(method)),
+            )
             .bearer_auth(&self.inner.token)
             .json(&envelope)
             .send()
@@ -538,5 +548,33 @@ impl AkbuzatClient {
 
     pub async fn clients_qr(&self, id: &str) -> SdkResult<ClientQrResult> {
         self.rpc("clients.qr", json!({ "id": id })).await
+    }
+
+    // -----------------------------------------------------------------------
+    // Native File Dialogs
+    // -----------------------------------------------------------------------
+
+    pub async fn dialogs_pick_directory(
+        &self,
+        request: &crate::PickDirectoryRequest,
+    ) -> SdkResult<crate::PickDirectoryResult> {
+        self.rpc("dialogs.pickDirectory", serde_json::to_value(request)?)
+            .await
+    }
+
+    pub async fn dialogs_open_files(
+        &self,
+        request: &crate::OpenFilesRequest,
+    ) -> SdkResult<crate::OpenFilesResult> {
+        self.rpc("dialogs.openFiles", serde_json::to_value(request)?)
+            .await
+    }
+
+    pub async fn dialogs_save_file(
+        &self,
+        request: &crate::SaveFileRequest,
+    ) -> SdkResult<crate::SaveFileResult> {
+        self.rpc("dialogs.saveFile", serde_json::to_value(request)?)
+            .await
     }
 }

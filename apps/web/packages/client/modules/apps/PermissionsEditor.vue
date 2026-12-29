@@ -49,6 +49,7 @@ const captions: Record<string, string> = {
   "shortcuts.manage": "Глобальные сочетания",
   "storage.userFolders": "Пользовательские папки",
   "storage.appFolders": "Каталоги приложения",
+  "dialogs.open": "Нативные диалоги",
 };
 function title(scope: string) {
   return scope.startsWith("services.")

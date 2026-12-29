@@ -337,6 +337,62 @@ class _AsyncStorageNamespace:
         return await self._client.rpc("storage.getAppFolder", {"name": name})
 
 
+class _AsyncDialogsNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def pick_directory(
+        self,
+        *,
+        title: str | None = None,
+        default_path: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if title is not None:
+            params["title"] = title
+        if default_path is not None:
+            params["defaultPath"] = default_path
+        return await self._client.rpc("dialogs.pickDirectory", params)
+
+    async def open_files(
+        self,
+        *,
+        title: str | None = None,
+        default_path: str | None = None,
+        multiple: bool | None = None,
+        filters: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if title is not None:
+            params["title"] = title
+        if default_path is not None:
+            params["defaultPath"] = default_path
+        if multiple is not None:
+            params["multiple"] = multiple
+        if filters is not None:
+            params["filters"] = filters
+        return await self._client.rpc("dialogs.openFiles", params)
+
+    async def save_file(
+        self,
+        *,
+        title: str | None = None,
+        default_path: str | None = None,
+        default_name: str | None = None,
+        filters: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if title is not None:
+            params["title"] = title
+        if default_path is not None:
+            params["defaultPath"] = default_path
+        if default_name is not None:
+            params["defaultName"] = default_name
+        if filters is not None:
+            params["filters"] = filters
+        return await self._client.rpc("dialogs.saveFile", params)
+
+
 class _AsyncNotificationsNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
@@ -467,7 +523,7 @@ class AsyncAkbuzatClient:
         app_id: str | None = None,
         runtime_dir: str | Path | None = None,
         env: Mapping[str, str] | None = None,
-        timeout: float = 60.0,
+        timeout: float | None = None,
         ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         self._sync = AkbuzatClient(
@@ -482,7 +538,7 @@ class AsyncAkbuzatClient:
         self.api_url = self._sync.api_url
         self.app_id = self._sync.app_id
         self.env: AkbuzatEnv = self._sync.env
-        self.timeout = timeout
+        self.timeout = self._sync.timeout
 
         self.api = _AsyncApiNamespace(self)
         self.self = _AsyncSelfNamespace(self)
@@ -495,6 +551,7 @@ class AsyncAkbuzatClient:
         self.events = _AsyncEventsNamespace(self)
         self.secrets = _AsyncSecretsNamespace(self)
         self.storage = _AsyncStorageNamespace(self)
+        self.dialogs = _AsyncDialogsNamespace(self)
         self.notifications = _AsyncNotificationsNamespace(self)
         self.permissions = _AsyncPermissionsNamespace(self)
         self.tray = _AsyncTrayNamespace(self)

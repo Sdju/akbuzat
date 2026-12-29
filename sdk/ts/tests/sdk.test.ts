@@ -262,6 +262,12 @@ async function startMockDaemon(expectedToken = 'test-token') {
         return `/home/u/${String(params.name)}`
       case 'storage.getAppFolder':
         return `/tmp/ak/myide/${String(params.name)}`
+      case 'dialogs.pickDirectory':
+        return { canceled: false, path: '/tmp/project' }
+      case 'dialogs.openFiles':
+        return { canceled: false, paths: ['/tmp/a.txt', '/tmp/b.txt'] }
+      case 'dialogs.saveFile':
+        return { canceled: false, path: '/tmp/out.pdf' }
       case 'secrets.get':
         return params.name === 'key' ? 'fixture' : null
       case 'secrets.set':
@@ -509,6 +515,18 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       assert.equal(storageInfo.appFolders?.data, '/tmp/ak/myide/data')
       assert.equal(await client.storage.getUserFolder('downloads'), '/home/u/downloads')
       assert.equal(await client.storage.getAppFolder('data'), '/tmp/ak/myide/data')
+      assert.deepEqual(await client.dialogs.pickDirectory({ title: 'Project' }), {
+        canceled: false,
+        path: '/tmp/project',
+      })
+      assert.deepEqual(await client.dialogs.openFiles({ multiple: true }), {
+        canceled: false,
+        paths: ['/tmp/a.txt', '/tmp/b.txt'],
+      })
+      assert.deepEqual(await client.dialogs.saveFile({ defaultName: 'out.pdf' }), {
+        canceled: false,
+        path: '/tmp/out.pdf',
+      })
       assert.equal(await client.notifications.show({ id: 'job', title: 'Done', action: { type: 'open_url', path: '/jobs' } }), true)
       assert.equal(await client.notifications.close('job'), true)
       assert.deepEqual(await client.shortcuts.list(), [])
@@ -732,4 +750,18 @@ describe('@akbuzat/sdk service provider helpers', () => {
     assert.deepEqual(stdioRes, { jsonrpc: '2.0', id: 1, result: { x: 1 } })
     assert.deepEqual(JSON.parse(out.trim()), { jsonrpc: '2.0', id: 1, result: { x: 1 } })
   })
+})
+
+it('extends only the default dialog deadline and respects explicit timeouts', async (t) => {
+  const timeout = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal)
+  const options = {
+    apiUrl: 'http://127.0.0.1/rpc',
+    token: 'test-token',
+    fetch: async () => Response.json({ result: {} }),
+  }
+  const client = createClient(options)
+  await client.api.methods()
+  await client.dialogs.openFiles()
+  await createClient({ ...options, timeoutMs: 7000 }).dialogs.saveFile()
+  assert.deepEqual(timeout.mock.calls.map(call => call.arguments[0]), [60_000, 330_000, 7000])
 })

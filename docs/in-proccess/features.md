@@ -104,11 +104,7 @@ categories = ["Development"]
 
 ## 8. Диалоги (P0)
 
-Диалог возвращает путь на машине пользователя, где запущен демон. Получение пути из уже перетащенного в браузер файла остаётся отдельной задачей из [сравнения с appFiles](skathi.md).
-
-[Linux-адаптер](../../../image-gen/projector/packages/core/modules/os/modules/linux/directories.ts) перебирает zenity, yad и kdialog. Сравнить [Windows](../../../image-gen/projector/packages/core/modules/os/modules/windows/directories.ts) и [macOS](../../../image-gen/projector/packages/core/modules/os/modules/darwin/directories.ts). Для прототипа оценить Rust-библиотеку rfd и desktop portal.
-
-Сначала `api.dialogs.pickDirectory({ title })` для выбора проекта, затем `openFiles({ multiple })`, сохранение и подтверждение. Различать отмену, ошибку и отсутствие графической сессии. Определить владельца окна и поведение при параллельных запросах. Возвращённый путь хоста может быть недоступен внутри контейнера.
+**Реализовано для Linux.** Реализованы [нативные диалоги](../api.md#нативные-диалоги) (`dialogs.pickDirectory`, `dialogs.openFiles`, `dialogs.saveFile`), право `dialogs.open`, ограничение одного активного диалога на приложение (`-32023`), CLI (`akbuzat dialogs`), три SDK и отмена активного диалога при остановке приложения или отзыве права. На Linux используется XDG Desktop Portal (`org.freedesktop.portal.FileChooser`) с fallback на `kdialog`/`zenity`/`yad`. Сквозную проверку Portal D-Bus и CLI-fallback выполняет [tests/api/dialogs](../../tests/api/dialogs). Для Windows и macOS остаются отдельные платформенные адаптеры; диалоги подтверждения (`confirm`) и получение пути из перетащенного в браузер файла остаются отдельными задачами из [сравнения с appFiles](skathi.md).
 
 **Приёмка.** Проверить подтверждение, отмену, пробелы и Unicode в пути, завершение приложения во время выбора и отсутствие неожиданного диалога при удалённом запросе через Hub.
 

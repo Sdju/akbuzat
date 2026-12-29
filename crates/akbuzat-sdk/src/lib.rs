@@ -17,6 +17,10 @@ pub mod lifecycle;
 pub mod service;
 pub mod types;
 
+pub use akbuzat_core::dialog::{
+    FileFilter, OpenFilesRequest, OpenFilesResult, PickDirectoryRequest, PickDirectoryResult,
+    SaveFileRequest, SaveFileResult,
+};
 pub use akbuzat_core::notification::{Notification, NotificationAction};
 pub use akbuzat_core::storage::{AppFolder, UserFolder};
 pub use client::AkbuzatClient;
@@ -113,6 +117,9 @@ mod tests {
             })),
             "storage.getUserFolder" => Ok(json!(format!("/home/u/{}", params["name"].as_str().unwrap_or("")))),
             "storage.getAppFolder" => Ok(json!(format!("/tmp/ak/myide/{}", params["name"].as_str().unwrap_or("")))),
+            "dialogs.pickDirectory" => Ok(json!({ "canceled": false, "path": "/tmp/project" })),
+            "dialogs.openFiles" => Ok(json!({ "canceled": false, "paths": ["/tmp/a.txt", "/tmp/b.txt"] })),
+            "dialogs.saveFile" => Ok(json!({ "canceled": false, "path": "/tmp/out.pdf" })),
             "apps.list" => Ok(json!(["myide", "postgres"])),
             "desktop.install" | "desktop.uninstall" => Ok(json!({
                 "id": params["id"], "installed": method == "desktop.install", "changed": true
@@ -372,6 +379,31 @@ mod tests {
                 .unwrap(),
             "/tmp/ak/myide/data"
         );
+        let picked_dir = client
+            .dialogs_pick_directory(&PickDirectoryRequest {
+                title: Some("Project".into()),
+                default_path: None,
+            })
+            .await
+            .unwrap();
+        assert!(!picked_dir.canceled);
+        assert_eq!(picked_dir.path.as_deref(), Some("/tmp/project"));
+        let opened = client
+            .dialogs_open_files(&OpenFilesRequest {
+                multiple: true,
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(opened.paths, vec!["/tmp/a.txt", "/tmp/b.txt"]);
+        let saved = client
+            .dialogs_save_file(&SaveFileRequest {
+                default_name: Some("out.pdf".into()),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(saved.path.as_deref(), Some("/tmp/out.pdf"));
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
         assert!(client.desktop_install("myide").await.unwrap().installed);
         assert_eq!(client.apps_open("myide").await.unwrap().id, "myide");

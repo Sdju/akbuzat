@@ -22,6 +22,8 @@ pub type SharedSession = Arc<Mutex<Session>>;
 pub struct Session {
     #[cfg(target_os = "linux")]
     pub(crate) notifications: Option<tokio::sync::mpsc::Sender<crate::api::notifications::Request>>,
+    pub(crate) dialog_cancel: Option<(u64, tokio::sync::oneshot::Sender<()>)>,
+    pub(crate) next_dialog_id: u64,
     pub(crate) shortcuts: crate::api::shortcuts::Bindings,
     pub grant_lock: Arc<tokio::sync::RwLock<()>>,
     pub secret_scope: Option<String>,
@@ -46,6 +48,7 @@ impl Session {
         self.shortcuts.reset();
         #[cfg(target_os = "linux")]
         self.notifications.take();
+        self.dialog_cancel.take();
         self.secret_scope = None;
         self.token = None;
         self.pending_permission_requests.clear();

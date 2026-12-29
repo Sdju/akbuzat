@@ -5,6 +5,7 @@ mod autostart;
 mod clients;
 mod context;
 mod daemon;
+mod dialogs;
 mod events;
 mod lifecycle;
 mod meta;
@@ -247,6 +248,12 @@ pub enum RpcCommand {
         command: storage::StorageCommand,
     },
 
+    /// Open native host file and directory picker dialogs.
+    Dialogs {
+        #[command(subcommand)]
+        command: dialogs::DialogsCommand,
+    },
+
     /// Manage system tray icons and menus for applications.
     Tray {
         #[command(subcommand)]
@@ -419,6 +426,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
             }
         }
         RpcCommand::Storage { command } => storage::run(command, ctx).await,
+        RpcCommand::Dialogs { command } => dialogs::run(command, ctx).await,
         RpcCommand::Tray { command } => tray::run(command, ctx).await,
         RpcCommand::Call(args) => meta::run_call(args, ctx).await,
     }

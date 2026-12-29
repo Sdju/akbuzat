@@ -342,6 +342,62 @@ class _StorageNamespace:
         return self._client.rpc("storage.getAppFolder", {"name": name})
 
 
+class _DialogsNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def pick_directory(
+        self,
+        *,
+        title: str | None = None,
+        default_path: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if title is not None:
+            params["title"] = title
+        if default_path is not None:
+            params["defaultPath"] = default_path
+        return self._client.rpc("dialogs.pickDirectory", params)
+
+    def open_files(
+        self,
+        *,
+        title: str | None = None,
+        default_path: str | None = None,
+        multiple: bool | None = None,
+        filters: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if title is not None:
+            params["title"] = title
+        if default_path is not None:
+            params["defaultPath"] = default_path
+        if multiple is not None:
+            params["multiple"] = multiple
+        if filters is not None:
+            params["filters"] = filters
+        return self._client.rpc("dialogs.openFiles", params)
+
+    def save_file(
+        self,
+        *,
+        title: str | None = None,
+        default_path: str | None = None,
+        default_name: str | None = None,
+        filters: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if title is not None:
+            params["title"] = title
+        if default_path is not None:
+            params["defaultPath"] = default_path
+        if default_name is not None:
+            params["defaultName"] = default_name
+        if filters is not None:
+            params["filters"] = filters
+        return self._client.rpc("dialogs.saveFile", params)
+
+
 class _NotificationsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
@@ -472,7 +528,7 @@ class AkbuzatClient:
         app_id: str | None = None,
         runtime_dir: str | Path | None = None,
         env: Mapping[str, str] | None = None,
-        timeout: float = 60.0,
+        timeout: float | None = None,
         ssl_context: ssl.SSLContext | None = None,
     ) -> None:
         creds = resolve_credentials(
@@ -486,7 +542,8 @@ class AkbuzatClient:
         self._token = creds.token
         self.app_id = creds.app_id
         self.env: AkbuzatEnv = creds.env
-        self.timeout = timeout
+        self.timeout = 60.0 if timeout is None else timeout
+        self._dialog_timeout = 330.0 if timeout is None else timeout
         self._ssl_context = ssl_context
         self._id_counter = itertools.count(1)
         self._id_lock = threading.Lock()
@@ -510,6 +567,7 @@ class AkbuzatClient:
         self.events = _EventsNamespace(self)
         self.secrets = _SecretsNamespace(self)
         self.storage = _StorageNamespace(self)
+        self.dialogs = _DialogsNamespace(self)
         self.notifications = _NotificationsNamespace(self)
         self.permissions = _PermissionsNamespace(self)
         self.tray = _TrayNamespace(self)
@@ -574,7 +632,9 @@ class AkbuzatClient:
             },
         )
         try:
-            with self._opener.open(req, timeout=self.timeout if timeout is None else timeout) as resp:
+            if timeout is None:
+                timeout = self._dialog_timeout if method.startswith("dialogs.") else self.timeout
+            with self._opener.open(req, timeout=timeout) as resp:
                 raw = resp.read()
         except AkbuzatTransportError:
             raise

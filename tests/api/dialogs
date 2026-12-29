@@ -1,0 +1,19 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+dir=$(mktemp -d '/tmp/ak-dialogs.XXXXXXXX')
+trap 'rm -rf -- "$dir"' EXIT
+
+cat > "$dir/zenity" <<'SH'
+#!/bin/sh
+printf '/tmp/fallback dir/проект\n'
+SH
+chmod +x "$dir/zenity"
+
+export PATH="$dir:${CARGO_TARGET_DIR:-$PWD/target}/debug:$PATH"
+export DISPLAY=":99"
+export XDG_CURRENT_DESKTOP="GNOME"
+
+dbus-run-session -- cargo test --locked -p akbuzat-daemon --lib dialogs_portal_dbus -- --ignored
+dbus-run-session -- cargo test --locked -p akbuzat-daemon --lib dialogs_cli_fallback_stub -- --ignored

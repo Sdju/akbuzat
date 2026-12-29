@@ -1,6 +1,7 @@
 //! Centralized permission scope builders and remote authorization policies.
 
 pub const APPS_LIST: &str = "apps.list";
+pub const DIALOGS_OPEN: &str = "dialogs.open";
 pub const LIFECYCLE_HOLD: &str = "lifecycle.hold";
 pub const NOTIFICATIONS_SHOW: &str = "notifications.show";
 pub const SECRETS_READ: &str = "secrets.read";
@@ -72,6 +73,7 @@ pub fn validate_permission_scope(scope: &str) -> bool {
             | "clients.list"
             | "clients.pair"
             | "config.reload"
+            | "dialogs.open"
             | "hub.config"
             | "lifecycle.hold"
             | "notifications.show"
@@ -188,6 +190,7 @@ mod tests {
         for valid in [
             "admin",
             "apps.list",
+            "dialogs.open",
             "lifecycle.hold",
             "notifications.show",
             "secrets.read",

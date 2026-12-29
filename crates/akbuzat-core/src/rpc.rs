@@ -2,6 +2,15 @@
 
 use serde_json::{json, Value};
 
+/// Leave time for the daemon to close a dialog after its five-minute deadline.
+pub fn default_http_timeout(method: &str) -> std::time::Duration {
+    std::time::Duration::from_secs(if method.starts_with("dialogs.") {
+        330
+    } else {
+        60
+    })
+}
+
 pub type RpcError = (i32, &'static str);
 pub type Reply = std::result::Result<Value, RpcError>;
 
@@ -40,6 +49,8 @@ pub const DESKTOP_CONFLICT: RpcError = (
 );
 pub const PERMISSION_REQUEST_LIMIT: RpcError = (-32020, "permission request limit reached");
 pub const STORAGE_UNAVAILABLE: RpcError = (-32021, "storage folder unavailable");
+pub const DIALOGS_UNAVAILABLE: RpcError = (-32022, "native dialogs unavailable");
+pub const DIALOG_BUSY: RpcError = (-32023, "another dialog is already open");
 
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
@@ -97,6 +108,15 @@ pub const METHODS: &[(&str, &str)] = &[
     ("storage.info", ""),
     ("storage.getUserFolder", "name"),
     ("storage.getAppFolder", "name"),
+    ("dialogs.pickDirectory", "title? defaultPath?"),
+    (
+        "dialogs.openFiles",
+        "title? defaultPath? multiple? filters?",
+    ),
+    (
+        "dialogs.saveFile",
+        "title? defaultPath? defaultName? filters?",
+    ),
     ("tray.list", ""),
     ("tray.get", "app?"),
     (

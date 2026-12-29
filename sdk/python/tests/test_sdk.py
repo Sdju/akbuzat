@@ -366,6 +366,12 @@ class MockDaemon:
             return ok(f"/home/u/{params['name']}")
         if method == "storage.getAppFolder":
             return ok(f"/tmp/ak/myide/{params['name']}")
+        if method == "dialogs.pickDirectory":
+            return ok({"canceled": False, "path": "/tmp/project"})
+        if method == "dialogs.openFiles":
+            return ok({"canceled": False, "paths": ["/tmp/a.txt", "/tmp/b.txt"]})
+        if method == "dialogs.saveFile":
+            return ok({"canceled": False, "path": "/tmp/out.pdf"})
         if method == "secrets.set":
             return ok(params == {"name": "key", "value": "fixture"})
         if method in ("secrets.available", "secrets.delete"):
@@ -467,6 +473,9 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.storage.info()["app"] == "myide"
         assert client.storage.get_user_folder("downloads") == "/home/u/downloads"
         assert client.storage.get_app_folder("data") == "/tmp/ak/myide/data"
+        assert client.dialogs.pick_directory(title="Project") == {"canceled": False, "path": "/tmp/project"}
+        assert client.dialogs.open_files(multiple=True) == {"canceled": False, "paths": ["/tmp/a.txt", "/tmp/b.txt"]}
+        assert client.dialogs.save_file(default_name="out.pdf") == {"canceled": False, "path": "/tmp/out.pdf"}
         tray_state = client.tray.set(
             title="My IDE",
             icon=tray_icon_from_png_bytes(b"\x89PNG"),
@@ -518,6 +527,9 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert (await client.storage.info())["app"] == "myide"
             assert await client.storage.get_user_folder("downloads") == "/home/u/downloads"
             assert await client.storage.get_app_folder("data") == "/tmp/ak/myide/data"
+            assert await client.dialogs.pick_directory(title="Project") == {"canceled": False, "path": "/tmp/project"}
+            assert await client.dialogs.open_files(multiple=True) == {"canceled": False, "paths": ["/tmp/a.txt", "/tmp/b.txt"]}
+            assert await client.dialogs.save_file(default_name="out.pdf") == {"canceled": False, "path": "/tmp/out.pdf"}
             assert await client.notifications.show("job", "Done") is True
             assert await client.notifications.close("job") is True
             assert (await client.desktop.install("myide"))["installed"]
@@ -616,3 +628,19 @@ def test_service_router_wsgi_asgi_and_stdio() -> None:
     resp = run_stdio_service(router, stdin=stdin, stdout=stdout)
     assert resp == {"jsonrpc": "2.0", "id": 9, "result": {"echoed": {"ok": True}}}
     assert json.loads(stdout.getvalue().strip()) == resp
+
+
+def test_dialog_timeouts(monkeypatch: pytest.MonkeyPatch) -> None:
+    deadlines = []
+
+    def respond(req, *, timeout):
+        deadlines.append(timeout)
+        return io.BytesIO(b'{"result": {}}')
+
+    for timeout in (None, 7.0):
+        client = AkbuzatClient(api_url="http://127.0.0.1/rpc", token="test-token", timeout=timeout)
+        monkeypatch.setattr(client._opener, "open", respond)
+        client.api.methods()
+        client.dialogs.open_files()
+        client.rpc("dialogs.saveFile", timeout=9.0)
+    assert deadlines == [60, 330, 9, 7, 7, 9]

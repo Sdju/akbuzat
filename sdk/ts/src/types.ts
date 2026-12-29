@@ -535,3 +535,42 @@ export interface DesktopResult {
   installed: boolean
   changed: boolean
 }
+
+export interface DialogFileFilter {
+  name: string
+  extensions: string[]
+}
+
+export interface PickDirectoryOptions {
+  title?: string
+  defaultPath?: string
+}
+
+export interface OpenFilesOptions {
+  title?: string
+  defaultPath?: string
+  multiple?: boolean
+  filters?: DialogFileFilter[]
+}
+
+export interface SaveFileOptions {
+  title?: string
+  defaultPath?: string
+  defaultName?: string
+  filters?: DialogFileFilter[]
+}
+
+export interface PickDirectoryResult {
+  canceled: boolean
+  path: string | null
+}
+
+export interface OpenFilesResult {
+  canceled: boolean
+  paths: string[]
+}
+
+export interface SaveFileResult {
+  canceled: boolean
+  path: string | null
+}

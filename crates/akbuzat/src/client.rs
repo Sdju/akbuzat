@@ -47,7 +47,7 @@ impl OperatorClient {
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(60))
+            .timeout(akbuzat_core::rpc::default_http_timeout(method))
             .build()?;
         let response: Value = client
             .post(&self.url)

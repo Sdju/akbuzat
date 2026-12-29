@@ -8,7 +8,7 @@ use akbuzat_core::{
     crypto::token,
     permissions::{
         is_app_requestable_scope, permissions_changed_topic, scope_matches,
-        validate_permission_scope, NOTIFICATIONS_SHOW, OPERATOR_SOURCE,
+        validate_permission_scope, DIALOGS_OPEN, NOTIFICATIONS_SHOW, OPERATOR_SOURCE,
         PERMISSIONS_REQUESTED_TOPIC, SHORTCUTS_MANAGE, TRAY_MANAGE,
     },
     rpc::{
@@ -367,6 +367,17 @@ impl Api {
                     {
                         guard.notifications.take();
                     }
+                }
+                let still_has_dialogs = guard
+                    .permissions
+                    .iter()
+                    .any(|p| scope_matches(p, DIALOGS_OPEN));
+                if !still_has_dialogs
+                    && old_effective
+                        .iter()
+                        .any(|p| scope_matches(p, DIALOGS_OPEN))
+                {
+                    guard.dialog_cancel.take();
                 }
             }
         }

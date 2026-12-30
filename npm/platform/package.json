@@ -1,0 +1,49 @@
+{
+  "name": "@akbuzat/platform",
+  "version": "0.1.0",
+  "description": "Akbuzat local web app manager CLI, daemon, and Hub — distributed with prebuilt native binaries.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sdju/akbuzat.git",
+    "directory": "npm/platform"
+  },
+  "homepage": "https://github.com/Sdju/akbuzat#readme",
+  "bugs": {
+    "url": "https://github.com/Sdju/akbuzat/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "akbuzat": "./bin/akbuzat.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "dist",
+    "README.md"
+  ],
+  "optionalDependencies": {
+    "@akbuzat/platform-linux-x64": "0.1.0",
+    "@akbuzat/platform-linux-arm64": "0.1.0",
+    "@akbuzat/platform-darwin-arm64": "0.1.0",
+    "@akbuzat/platform-darwin-x64": "0.1.0",
+    "@akbuzat/platform-win32-x64": "0.1.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "test": "node --test tests/resolve.test.mjs"
+  },
+  "keywords": [
+    "akbuzat",
+    "local-apps",
+    "web-apps",
+    "daemon",
+    "reverse-proxy",
+    "caddy",
+    "cli"
+  ]
+}

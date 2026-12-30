@@ -1,0 +1,197 @@
+name: Release npm packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stage/publish (defaults to Cargo.toml version)"
+        required: false
+        type: string
+      publish_npm:
+        description: "Publish staged packages to npm via OIDC Trusted Publishing"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  build-binaries:
+    name: Build (${{ matrix.slug }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - slug: linux-x64
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            bin: akbuzat
+          - slug: linux-arm64
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            bin: akbuzat
+          - slug: darwin-arm64
+            os: macos-14
+            target: aarch64-apple-darwin
+            bin: akbuzat
+          - slug: darwin-x64
+            os: macos-14
+            target: x86_64-apple-darwin
+            bin: akbuzat
+          - slug: win32-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            bin: akbuzat.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libdbus-1-dev
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install 1.84.1 --profile minimal
+          rustup target add --toolchain 1.84.1 ${{ matrix.target }}
+
+      - name: Build akbuzat release binary
+        run: cargo +1.84.1 build --release --locked -p akbuzat --target ${{ matrix.target }}
+
+      - name: Prepare artifact directory
+        shell: bash
+        run: |
+          mkdir -p "dist-bin/${{ matrix.slug }}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.bin }}" "dist-bin/${{ matrix.slug }}/${{ matrix.bin }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akbuzat-bin-${{ matrix.slug }}
+          path: dist-bin/${{ matrix.slug }}
+          if-no-files-found: error
+
+  build-web:
+    name: Build web UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+
+      - name: Install web dependencies and build
+        working-directory: apps/web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akbuzat-web-dist
+          path: apps/web/dist
+          if-no-files-found: error
+
+  publish-npm:
+    name: Stage and publish @akbuzat/platform
+    needs: [build-binaries, build-web]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Ensure npm supports OIDC Trusted Publishing (>=11.5.1)
+        run: npm install -g npm@latest && npm --version
+
+      - name: Run launcher unit tests
+        run: node --test npm/platform/tests/resolve.test.mjs
+
+      - name: Download binary artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: akbuzat-bin-*
+          path: dist-bins
+          merge-multiple: false
+
+      - name: Normalize downloaded binary paths
+        shell: bash
+        run: |
+          mkdir -p staged-bins
+          for slug in linux-x64 linux-arm64 darwin-arm64 darwin-x64 win32-x64; do
+            mkdir -p "staged-bins/$slug"
+            cp "dist-bins/akbuzat-bin-$slug/"* "staged-bins/$slug/"
+          done
+
+      - name: Download web UI artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: akbuzat-web-dist
+          path: staged-web
+
+      - name: Determine release version
+        id: version
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            ver="${GITHUB_REF_NAME#v}"
+          elif [ -n "${{ inputs.version }}" ]; then
+            ver="${{ inputs.version }}"
+            ver="${ver#v}"
+          else
+            ver="$(node -e '
+              const fs = require("node:fs");
+              const m = fs.readFileSync("Cargo.toml", "utf8").match(/\[workspace\.package\][\s\S]*?^\s*version\s*=\s*"([^"]+)"/m);
+              if (!m) process.exit(1);
+              console.log(m[1]);
+            ')"
+          fi
+          echo "value=$ver" >> "$GITHUB_OUTPUT"
+
+      - name: Stage and pack npm packages
+        run: |
+          node scripts/npm-stage.mjs \
+            --all \
+            --version "${{ steps.version.outputs.value }}" \
+            --binaries-dir staged-bins \
+            --ui-dir staged-web \
+            --out-dir artifacts/npm \
+            --pack
+
+      - name: Upload packed tarballs
+        uses: actions/upload-artifact@v4
+        with:
+          name: akbuzat-npm-tarballs
+          path: artifacts/npm/tarballs/*.tgz
+          if-no-files-found: error
+
+      - name: Publish packages to npm (OIDC Trusted Publishing)
+        if: github.event_name == 'push' || inputs.publish_npm == true
+        run: |
+          set -euo pipefail
+          for slug in linux-x64 linux-arm64 darwin-arm64 darwin-x64 win32-x64; do
+            npm publish "artifacts/npm/packages/platform-$slug" --access public --provenance
+          done
+          npm publish "artifacts/npm/packages/platform" --access public --provenance
+
+      - name: Create GitHub Release
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" \
+            artifacts/npm/tarballs/*.tgz \
+            --title "Akbuzat ${GITHUB_REF_NAME}" \
+            --generate-notes

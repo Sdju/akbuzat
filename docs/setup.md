@@ -1,5 +1,29 @@
 # Запуск Akbuzat и настройка Chromium
 
+## Установка через npm
+
+Для установки предсобранного бинарника Akbuzat, веб-панели и расширения Chromium:
+
+```sh
+npm install -g @akbuzat/platform
+```
+
+Пакет `@akbuzat/platform` автоматически устанавливает соответствующий
+платформенный пакет (`@akbuzat/platform-linux-x64`,
+`@akbuzat/platform-linux-arm64`, `@akbuzat/platform-darwin-arm64`,
+`@akbuzat/platform-darwin-x64`, `@akbuzat/platform-win32-x64`) через
+`optionalDependencies`. Caddy 2 не включён в пакет и должен быть доступен в
+`PATH` (или указан через `CADDY_BIN`).
+
+Для локальной сборки и проверки npm-пакета на текущей платформе:
+
+```sh
+cargo build --release --locked -p akbuzat
+node scripts/npm-stage.mjs --local --pack
+```
+
+Собранные архивы появятся в `artifacts/npm/tarballs/`.
+
 Сквозной запуск проверен в Linux с Chromium. Для Windows x64 GNU и macOS
 ARM64 проверены типы и зависимости через cargo check и Clippy. Запуск на этих
 ОС ещё предстоит проверить.

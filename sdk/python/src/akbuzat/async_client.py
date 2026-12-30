@@ -18,6 +18,7 @@ from .types import (
     ApiMethodDescription,
     ApiSchema,
     AppLogsResponse,
+    AppMetrics,
     ClientQrResult,
     ConfigReloadResult,
     EventMessage,
@@ -151,6 +152,9 @@ class _AsyncAppsNamespace:
         if tail is not None:
             params["tail"] = tail
         return await self._client.rpc("apps.logs", params)
+
+    async def metrics(self, app_id: str) -> AppMetrics:
+        return await self._client.rpc("apps.metrics", {"id": app_id})
 
     async def add(self, config: dict[str, Any], *, persist: bool = True) -> dict[str, Any]:
         return await self._client.rpc("apps.add", {"config": config, "persist": persist})

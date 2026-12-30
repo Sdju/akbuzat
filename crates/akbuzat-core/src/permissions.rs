@@ -63,6 +63,7 @@ pub fn is_wildcard_target_prefix(prefix: &str) -> bool {
             | "apps.start"
             | "apps.stop"
             | "apps.logs"
+            | "apps.metrics"
             | "apps.remove"
             | "autostart.set"
             | "tray.get"
@@ -170,6 +171,10 @@ pub fn app_get_scope(id: &str) -> String {
     format!("apps.get.{id}")
 }
 
+pub fn app_metrics_scope(id: &str) -> String {
+    format!("apps.metrics.{id}")
+}
+
 pub fn app_start_scope(id: &str) -> String {
     format!("apps.start.{id}")
 }
@@ -229,6 +234,8 @@ mod tests {
             "windows.open",
             "apps.get.worker",
             "apps.get.*",
+            "apps.metrics.worker",
+            "apps.metrics.*",
             "clients.qr.phone",
             "services.echo.copy",
             "events.emit.demo.done",

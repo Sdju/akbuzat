@@ -3,6 +3,7 @@ import {
   type AkbuzatEvent,
   type ApiSchemaResponse,
   type AppLogsResponse,
+  type AppMetrics,
   type AppStatus,
   type AutostartRunResult,
   type AutostartStatus,
@@ -86,6 +87,10 @@ export async function stopApp(id: string): Promise<AppStatus> {
 
 export async function fetchAppLogs(id: string, tail = 200): Promise<AppLogsResponse> {
   return await callOperatorRpc<AppLogsResponse>("apps.logs", { id, tail });
+}
+
+export async function fetchAppMetrics(id: string): Promise<AppMetrics> {
+  return await callOperatorRpc<AppMetrics>("apps.metrics", { id });
 }
 
 export async function addApp(

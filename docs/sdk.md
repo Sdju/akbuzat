@@ -19,7 +19,7 @@ Akbuzat предоставляет три официальных SDK-пакет�
 2. **Методы API v1**:
    - `api.*` (`methods`, `describe`, `schema`) и `self.get`
    - [Запрос прав приложением](api.md#запрос-прав-приложением): в TypeScript — `api.permissions.query(name)`, `request(name, { reason })` и `onChange(handler)`; в Python (sync и asyncio) — `client.permissions.query(name)`, `request(name, reason=...)` и `subscribe_changes()`; в Rust — `permissions_query`, `permissions_request` и `permissions_subscribe_changes`.
-   - `apps.*` (`list`, `get`, `start`, `stop`, `logs`, `add`, `remove`) и `config.reload`
+   - `apps.*` (`list`, `get`, `start`, `stop`, `logs`, `metrics`, `add`, `remove`) и `config.reload`
    - [Системное меню](api.md#установка-в-системное-меню) для локального оператора. В TypeScript и Python (sync и asyncio) вызовите `client.desktop.install(id)`, `client.apps.open(id, opts)` и `client.desktop.uninstall(id)`. В Rust доступны `desktop_install`, `apps_open`, `apps_open_with` и `desktop_uninstall`.
    - [Открытие окон приложений](api.md#открытие-окон-приложений). В TypeScript доступны `client.windows.open(opts)` и `client.apps.open(id, opts)`; в Python (sync и asyncio) — `client.windows.open(...)` и `client.apps.open(id, ...)`; в Rust — `windows_open`, `windows_open_for` и `apps_open_with`.
    - `autostart.*` (`status`, `run`, `set` + удобный `wait`)

@@ -138,9 +138,9 @@ fn can_subscribe_topic(caller: &Caller<'_>, topic: &str) -> bool {
     if topic.starts_with("launch.received.") {
         return own_launch;
     }
-    let own_shortcut = caller
-        .app()
-        .is_some_and(|app| caller.allows(SHORTCUTS_MANAGE) && topic == super::shortcuts::topic(app));
+    let own_shortcut = caller.app().is_some_and(|app| {
+        caller.allows(SHORTCUTS_MANAGE) && topic == super::shortcuts::topic(app)
+    });
     if topic.starts_with("shortcuts.action.") {
         return own_shortcut;
     }

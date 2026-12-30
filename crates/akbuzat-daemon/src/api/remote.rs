@@ -159,12 +159,8 @@ pub(crate) async fn watch(store: GrantStore, api: Arc<Api>) {
                         st.last_error = None;
                     });
                     let (cancel_tx, cancel_rx) = watch::channel(false);
-                    let task = tokio::spawn(connect(
-                        api.clone(),
-                        id.clone(),
-                        grant.clone(),
-                        cancel_rx,
-                    ));
+                    let task =
+                        tokio::spawn(connect(api.clone(), id.clone(), grant.clone(), cancel_rx));
                     running.insert(path, (id, grant, cancel_tx, task));
                 }
             }
@@ -264,8 +260,15 @@ async fn connect(
                     st.last_error = None;
                 });
                 sessions.spawn(async move {
-                    let _ = serve(api_c.clone(), cid.clone(), grant_c, channel, SessionKind::Operator, cancel_c)
-                        .await;
+                    let _ = serve(
+                        api_c.clone(),
+                        cid.clone(),
+                        grant_c,
+                        channel,
+                        SessionKind::Operator,
+                        cancel_c,
+                    )
+                    .await;
                     let remaining = counter_c.fetch_sub(1, Ordering::SeqCst).saturating_sub(1);
                     update_status(&api_c, &cid, |st| {
                         st.active_sessions = remaining;
@@ -340,7 +343,15 @@ fn connect_ephemeral(
                     let grant_c = grant.clone();
                     let cancel_c = cancel_rx.clone();
                     sessions.spawn(async move {
-                        let _ = serve(api_c, label_c, grant_c, channel, SessionKind::Proxy(jar), cancel_c).await;
+                        let _ = serve(
+                            api_c,
+                            label_c,
+                            grant_c,
+                            channel,
+                            SessionKind::Proxy(jar),
+                            cancel_c,
+                        )
+                        .await;
                     });
                 }
                 Err(_) => {
@@ -718,8 +729,10 @@ async fn serve_mux(
                 let done_c = done_tx.clone();
                 let jar = cookies.cloned();
                 let abort_handle = tasks.spawn(async move {
-                    handle_http_stream(jar, api_c, grant_c, client_c, stream_id, head, body_rx, tx_c)
-                        .await;
+                    handle_http_stream(
+                        jar, api_c, grant_c, client_c, stream_id, head, body_rx, tx_c,
+                    )
+                    .await;
                     let _ = done_c.send(StreamDone::Http(stream_id));
                 });
                 http_aborts.insert(stream_id, abort_handle);
@@ -784,7 +797,8 @@ async fn serve_mux(
                 let done_c = done_tx.clone();
                 let jar = cookies.cloned();
                 let abort_handle = tasks.spawn(async move {
-                    handle_ws_stream(jar, api_c, grant_c, client_c, stream_id, open, wrx, tx_c).await;
+                    handle_ws_stream(jar, api_c, grant_c, client_c, stream_id, open, wrx, tx_c)
+                        .await;
                     let _ = done_c.send(StreamDone::Ws(stream_id));
                 });
                 ws_streams.insert(stream_id, (wtx, abort_handle));

@@ -113,6 +113,7 @@ permissions = [
 | `apps.start.<id>` | Запуск с зависимостями |
 | `apps.stop.<id>` | Остановка даже при активных удержаниях |
 | `apps.logs.<id>` | Журнал, в котором могут быть секреты |
+| `apps.metrics.<id>` | Метрики CPU, памяти и числа процессов приложения |
 | `apps.remove.<id>` | Удаление из реестра и по умолчанию из файла конфигурации |
 | `autostart.status` | Состояние автозапуска всех приложений |
 | `autostart.run` | Запуск всей очереди, включая зависимости |
@@ -1078,6 +1079,35 @@ akbuzat daemon start --no-autostart ~/.local/share/akbuzat
 Методы JSON-RPC: `autostart.status`, `autostart.run`, `autostart.set`.
 События жизненного цикла публикуются в темы `autostart.status`, `autostart.completed`
 и `apps.lifecycle`.
+
+## Метрики управляемых приложений
+
+Метод `apps.metrics` (`{ "id": "<app_id>" }`) возвращает снимок потребления ресурсов управляемого приложения:
+
+```json
+{
+  "id": "worker",
+  "running": true,
+  "runtime": "process",
+  "available": true,
+  "source": "procfs",
+  "sampledAtMs": 1767123456789,
+  "intervalMs": 2000,
+  "cpuPercent": 12.4,
+  "memoryBytes": 148291584,
+  "processCount": 2,
+  "reason": null
+}
+```
+
+- **Права:** оператор (`admin`) имеет доступ ко всем приложениям; локальное приложение может запрашивать собственные метрики без дополнительного права, а чужие — по праву `apps.metrics.<id>` или `apps.metrics.*`. Удалённым клиентам Hub метод закрыт.
+- **Процессы Linux (`source: "procfs"`):** обходит дерево потомков и процессную группу (`pgrp == root_pid`), исключая зомби (`Z`). `memoryBytes` — суммарный RSS в байтах; `cpuPercent` — суммарная загрузка CPU в шкале `100% = 1 логическое ядро` (включая короткоживущих потомков, завершившихся между выборками, через `cutime`/`cstime`) с защитой от повторного использования PID по паре `(pid, starttime)` и сбросом базовой линии при перезапуске. На самой первой выборке после старта возвращается `cpuPercent: null` и `reason: "warming_up"`.
+- **Контейнеры (`docker`, `podman`, `compose`):** собирает статистику через `<engine> stats --no-stream --format json` (для `compose` суммирует все контейнеры проекта).
+- **Особые состояния:** для `static`-приложений возвращается `available: false`, `reason: "static_app"`, для остановленных — `running: false`, `available: false`, `processCount: 0`, `reason: "stopped"`.
+
+```sh
+akbuzat apps metrics worker
+```
 
 ## Проверки
 

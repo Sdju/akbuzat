@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { AppStatus } from "@akbuzat/core/modules/protocol/index.ts";
+import type { AppMetrics, AppStatus } from "@akbuzat/core/modules/protocol/index.ts";
 import { copyToClipboard, formatRemainingMs } from "../../common/format.ts";
 import { UiBadge } from "../ui/UiBadge/index.ts";
 import { UiButton } from "../ui/UiButton/index.ts";
@@ -15,6 +15,7 @@ import { AppIcon } from "../ui/icons/index.ts";
 import type { AppPermissions } from "../operator-api/index.ts";
 import PermissionsEditor from "./PermissionsEditor.vue";
 import AppLogsDrawer from "./AppLogsDrawer.vue";
+import AppMetricsRow from "./AppMetricsRow.vue";
 
 const TTL_PRESETS = [
   { label: "1 мин", sec: "60" },
@@ -25,6 +26,7 @@ const TTL_PRESETS = [
 
 const props = defineProps<{
   app: AppStatus;
+  metrics?: AppMetrics;
   permissions?: AppPermissions;
   targets: string[];
   busyId: string | null;
@@ -158,6 +160,7 @@ function confirmRemove() {
             depends_on: {{ dep }}
           </UiBadge>
         </div>
+        <AppMetricsRow v-if="!isStatic && app.running && metrics?.available" :metrics="metrics" />
         <UiHint v-if="isStatic && app.staticRoot">
           Каталог: <code>{{ app.staticRoot }}</code>
           <span v-if="app.staticIndex && app.staticIndex !== 'index.html'">

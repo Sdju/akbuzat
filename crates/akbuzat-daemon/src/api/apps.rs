@@ -118,6 +118,7 @@ impl Api {
         }
         if method == "apps.stop" {
             app.stop().await;
+            self.metrics.invalidate(id);
         }
         // Starting or stopping an app alone does not disclose its configuration.
         if caller.remote() || !can_get {
@@ -191,6 +192,27 @@ impl Api {
             "id": id,
             "lines": lines,
         }))
+    }
+
+    pub(crate) async fn apps_metrics(&self, caller: &Caller<'_>, params: &Value) -> Reply {
+        let id = required_string(params, "id")?;
+        let allowed = caller.app() == Some(id) || caller.allows_target("apps.metrics", id);
+        if !allowed {
+            return Err(PERMISSION_DENIED);
+        }
+        let instance = self
+            .reg
+            .read()
+            .unwrap()
+            .get(id)
+            .cloned()
+            .ok_or(UNKNOWN_APP)?;
+        let target = {
+            let mut guard = instance.lock().await;
+            guard.metrics_target()
+        };
+        let snapshot = self.metrics.sample(target).await;
+        Ok(json!(snapshot))
     }
 
     pub(crate) async fn apps_add(&self, caller: &Caller<'_>, params: &Value) -> Reply {
@@ -288,6 +310,7 @@ impl Api {
         if let Some(inst) = removed {
             inst.lock().await.stop().await;
         }
+        self.metrics.invalidate(id);
         self.tray.unregister_app(id);
         self.shortcuts_changed.notify_one();
         *control.domains.write().unwrap() = next_domains.clone();
@@ -482,9 +505,10 @@ impl Api {
                         .token
                         .as_deref()
                         .is_some_and(|tok| ct_eq(tok.as_bytes(), caller.token.as_bytes()));
-                    let lifecycle_ok = guard.permissions.iter().any(|p| {
-                        akbuzat_core::permissions::scope_matches(p, LIFECYCLE_HOLD)
-                    });
+                    let lifecycle_ok = guard
+                        .permissions
+                        .iter()
+                        .any(|p| akbuzat_core::permissions::scope_matches(p, LIFECYCLE_HOLD));
                     let power_ok = guard.permissions.iter().any(|p| {
                         akbuzat_core::permissions::scope_matches(
                             p,
@@ -509,9 +533,10 @@ impl Api {
                         .token
                         .as_deref()
                         .is_some_and(|tok| ct_eq(tok.as_bytes(), caller.token.as_bytes()))
-                        || !guard.permissions.iter().any(|p| {
-                            akbuzat_core::permissions::scope_matches(p, LIFECYCLE_HOLD)
-                        })
+                        || !guard
+                            .permissions
+                            .iter()
+                            .any(|p| akbuzat_core::permissions::scope_matches(p, LIFECYCLE_HOLD))
                         || !guard.permissions.iter().any(|p| {
                             akbuzat_core::permissions::scope_matches(
                                 p,
@@ -521,8 +546,7 @@ impl Api {
                 {
                     Err(PERMISSION_DENIED)
                 } else {
-                    let res =
-                        guard.insert_hold(caller.token, &reason, ttl, Some(grant.id.clone()));
+                    let res = guard.insert_hold(caller.token, &reason, ttl, Some(grant.id.clone()));
                     if res.is_ok() {
                         guard.power_owner = Some((self.power.clone(), id.to_owned()));
                     }

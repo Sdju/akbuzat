@@ -3,11 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import {
   AkbuzatRpcError,
   describeRpcError,
+  type AppMetrics,
   type AppStatus,
   type AutostartStatus,
 } from "@akbuzat/core/modules/protocol/index.ts";
 import {
   addApp,
+  fetchAppMetrics,
   fetchAutostartStatus,
   holdAppLease,
   listAppsWithStatus,
@@ -58,6 +60,7 @@ async function revokeRemoved(row: AppPermissions) {
   }
 }
 const apps = ref<AppStatus[]>([]);
+const metricsById = ref<Record<string, AppMetrics>>({});
 const autostartStatus = ref<AutostartStatus | null>(null);
 const loading = ref(true);
 const refreshing = ref(false);
@@ -98,6 +101,16 @@ async function refresh(silent = false) {
       await refreshPermissions();
     apps.value = list;
     autostartStatus.value = boot;
+    const metricRows = await Promise.all(
+      list
+        .filter((a) => a.running && a.runtime !== "static")
+        .map(async (a) => [a.id, await fetchAppMetrics(a.id).catch(() => null)] as const),
+    );
+    const nextMetrics: Record<string, AppMetrics> = {};
+    for (const [id, m] of metricRows) {
+      if (m) nextMetrics[id] = m;
+    }
+    metricsById.value = nextMetrics;
     error.value = "";
   } catch (err) {
     error.value = formatErr(err);
@@ -365,6 +378,7 @@ onBeforeUnmount(() => {
         v-for="app in apps"
         :key="app.id"
         :app="app"
+        :metrics="metricsById[app.id]"
         :permissions="permissions.find((row) => row.id === app.id)"
         :targets="apps.map((a) => a.id)"
         @permissions-refresh="refresh()"

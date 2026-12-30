@@ -167,6 +167,23 @@ export const appStatusSchema = z.object({
 
 export type AppStatus = z.infer<typeof appStatusSchema>;
 
+export const metricsSourceSchema = z.enum(["procfs", "docker", "podman", "none"]);
+
+export const appMetricsSchema = z.object({
+  id: z.string(),
+  running: z.boolean(),
+  runtime: z.enum(["process", "docker", "podman", "compose", "static"]),
+  available: z.boolean(),
+  source: metricsSourceSchema,
+  sampledAtMs: z.number().nullable(),
+  intervalMs: z.number(),
+  cpuPercent: z.number().nullable(),
+  memoryBytes: z.number().nullable(),
+  processCount: z.number().nullable(),
+  reason: z.string().nullable(),
+});
+export type AppMetrics = z.infer<typeof appMetricsSchema>;
+
 export const apiSchemaMethodSchema = z.object({
   method: z.string(),
   params: z.string(),

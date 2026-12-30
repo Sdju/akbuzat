@@ -7,4 +7,5 @@ pub mod caddy;
 pub mod container;
 pub mod endpoint;
 pub mod logs;
+pub mod metrics;
 pub mod process;

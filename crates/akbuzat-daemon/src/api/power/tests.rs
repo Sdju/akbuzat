@@ -55,6 +55,7 @@ fn test_power_api(
         shortcuts_changed: Default::default(),
         shortcut_capabilities: Default::default(),
         power,
+        metrics: crate::runtime::metrics::MetricsCollector::new(),
         tray: crate::tray::TrayManager::noop(&[]),
         autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
         allowed_ui_hosts: Default::default(),
@@ -117,10 +118,7 @@ async fn power_inhibit_refcounts_two_holders_renews_and_releases() {
     assert_eq!(renewed["id"], g1["id"]);
 
     // List only shows own app's leases.
-    let demo_list = api
-        .dispatch(&demo, "power.list", &json!({}))
-        .await
-        .unwrap();
+    let demo_list = api.dispatch(&demo, "power.list", &json!({})).await.unwrap();
     assert_eq!(demo_list.as_array().unwrap().len(), 1);
     assert_eq!(demo_list[0]["reason"], "Model training");
 
@@ -203,7 +201,11 @@ async fn power_ttl_expiration_and_app_crash_release_os_lock() {
 
     // 1. Background reaper releases lock on TTL expiry without any RPC call.
     let g1 = api
-        .dispatch(&demo, "power.inhibit", &json!({"reason": "Short", "ttl": 60}))
+        .dispatch(
+            &demo,
+            "power.inhibit",
+            &json!({"reason": "Short", "ttl": 60}),
+        )
         .await
         .unwrap();
     assert!(mock.active.load(Ordering::SeqCst));
@@ -535,7 +537,8 @@ mod linux_dbus_tests {
                 .map(|s| s.as_str().trim_start_matches(':').replace('.', "_"))
                 .unwrap_or_else(|| "akbuzat".into());
             self.calls.fetch_add(1, Ordering::SeqCst);
-            let path_str = format!("/org/freedesktop/portal/desktop/request/{sender}/{handle_token}");
+            let path_str =
+                format!("/org/freedesktop/portal/desktop/request/{sender}/{handle_token}");
             let path = OwnedObjectPath::from(ObjectPath::try_from(path_str.clone()).unwrap());
             conn.object_server()
                 .at(
@@ -613,7 +616,10 @@ mod linux_dbus_tests {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert!(!closed.load(Ordering::SeqCst));
 
-        assert!(power.release("demo", &grant.id, "tok", false).await.unwrap());
+        assert!(power
+            .release("demo", &grant.id, "tok", false)
+            .await
+            .unwrap());
         assert!(closed.load(Ordering::SeqCst));
 
         worker.shutdown().await;

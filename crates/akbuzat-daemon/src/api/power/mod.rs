@@ -474,7 +474,12 @@ pub(crate) async fn probe_backend(graphical: bool) -> (bool, &'static str, Optio
 }
 
 impl Api {
-    pub(super) async fn power_rpc(&self, caller: &Caller<'_>, method: &str, params: &Value) -> Reply {
+    pub(super) async fn power_rpc(
+        &self,
+        caller: &Caller<'_>,
+        method: &str,
+        params: &Value,
+    ) -> Reply {
         let id = if params.get("app").is_some() {
             required_string(params, "app")?
         } else {
@@ -500,10 +505,9 @@ impl Api {
                 return Err(APP_STOPPED);
             }
             if !delegated
-                && !guard
-                    .token
-                    .as_deref()
-                    .is_some_and(|tok| akbuzat_core::crypto::ct_eq(tok.as_bytes(), caller.token.as_bytes()))
+                && !guard.token.as_deref().is_some_and(|tok| {
+                    akbuzat_core::crypto::ct_eq(tok.as_bytes(), caller.token.as_bytes())
+                })
             {
                 return Err(PERMISSION_DENIED);
             }
@@ -567,7 +571,9 @@ impl Api {
             }
             "power.renew" => {
                 let lease_id = required_string(params, "id")?;
-                let grant = self.power.renew(id, lease_id, caller.token, caller.admin())?;
+                let grant = self
+                    .power
+                    .renew(id, lease_id, caller.token, caller.admin())?;
                 Ok(json!(grant))
             }
             "power.release" => {

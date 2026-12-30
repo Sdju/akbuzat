@@ -6,7 +6,9 @@ use akbuzat_core::{
     crypto::ct_eq,
     id::is_valid_app_id,
     permissions::{STORAGE_APP_FOLDERS, STORAGE_USER_FOLDERS},
-    rpc::{required_string, Reply, RpcError, INVALID_PARAMS, PERMISSION_DENIED, STORAGE_UNAVAILABLE},
+    rpc::{
+        required_string, Reply, RpcError, INVALID_PARAMS, PERMISSION_DENIED, STORAGE_UNAVAILABLE,
+    },
     storage::{AppFolder, UserFolder},
 };
 use serde_json::{json, Map, Value};
@@ -569,10 +571,7 @@ mod tests {
             resolve_user_folder(&env, UserFolder::Downloads),
             Some(downloads.clone())
         );
-        assert_eq!(
-            resolve_user_folder(&env, UserFolder::Documents),
-            Some(docs)
-        );
+        assert_eq!(resolve_user_folder(&env, UserFolder::Documents), Some(docs));
         // Explicitly disabled in user-dirs.dirs (including trailing/repeated slashes).
         assert_eq!(resolve_user_folder(&env, UserFolder::Desktop), None);
 
@@ -627,7 +626,10 @@ mod tests {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let leaf_mode = fs::symlink_metadata(&created_a).unwrap().permissions().mode();
+                let leaf_mode = fs::symlink_metadata(&created_a)
+                    .unwrap()
+                    .permissions()
+                    .mode();
                 assert_eq!(leaf_mode & 0o777, 0o700);
             }
             fs::write(Path::new(&created_a).join("marker.txt"), "ok").unwrap();
@@ -656,7 +658,10 @@ mod tests {
         assert_eq!(unique_paths.len(), AppFolder::ALL.len());
 
         // Invalid app IDs never resolve.
-        assert_eq!(resolve_app_folder_path(&env, "../escape", AppFolder::Data), None);
+        assert_eq!(
+            resolve_app_folder_path(&env, "../escape", AppFolder::Data),
+            None
+        );
 
         // Non-directory at target path returns STORAGE_UNAVAILABLE.
         let (base, rel) = resolve_app_folder_parts(&env, "blocked", AppFolder::Cache).unwrap();
@@ -672,8 +677,7 @@ mod tests {
             let outside = temp_dir("outside");
 
             // Leaf symlink pointing to a real directory must be rejected.
-            let (base, rel) =
-                resolve_app_folder_parts(&env, "leaf-link", AppFolder::Data).unwrap();
+            let (base, rel) = resolve_app_folder_parts(&env, "leaf-link", AppFolder::Data).unwrap();
             let leaf = base.join(&rel);
             fs::create_dir_all(leaf.parent().unwrap()).unwrap();
             symlink(&outside, &leaf).unwrap();
@@ -720,8 +724,12 @@ mod tests {
 
         // App has appFolders, not userFolders.
         assert_eq!(
-            api.dispatch(&caller, "storage.getUserFolder", &json!({"name": "downloads"}))
-                .await,
+            api.dispatch(
+                &caller,
+                "storage.getUserFolder",
+                &json!({"name": "downloads"})
+            )
+            .await,
             Err(PERMISSION_DENIED)
         );
         // Invalid folder names and extra params are rejected.
@@ -736,7 +744,10 @@ mod tests {
             );
         }
 
-        let info = api.dispatch(&caller, "storage.info", &json!({})).await.unwrap();
+        let info = api
+            .dispatch(&caller, "storage.info", &json!({}))
+            .await
+            .unwrap();
         assert_eq!(info["app"], "demo");
         assert_eq!(info["runtime"], "process");
         assert_eq!(info["containerized"], false);
@@ -796,13 +807,19 @@ mod tests {
         api.control = Some(control.clone());
 
         let caller = api.identify("app-secret").unwrap();
-        let info_process = api.dispatch(&caller, "storage.info", &json!({})).await.unwrap();
+        let info_process = api
+            .dispatch(&caller, "storage.info", &json!({}))
+            .await
+            .unwrap();
         assert_eq!(info_process["runtime"], "process");
         assert_eq!(info_process["containerized"], false);
 
         // Switch runtime from process to docker: appFolders stay identical, containerized flips to true.
         *control.config.write().unwrap() = cfg_docker;
-        let info_docker = api.dispatch(&caller, "storage.info", &json!({})).await.unwrap();
+        let info_docker = api
+            .dispatch(&caller, "storage.info", &json!({}))
+            .await
+            .unwrap();
         assert_eq!(info_docker["runtime"], "docker");
         assert_eq!(info_docker["containerized"], true);
         assert_eq!(info_docker["appFolders"], info_process["appFolders"]);
@@ -840,13 +857,18 @@ mod tests {
         assert!(Path::new(&demo_data).is_dir());
         assert!(Path::new(&second_data).is_dir());
 
-        let downloads = client.storage_get_user_folder(UserFolder::Downloads).await?;
+        let downloads = client
+            .storage_get_user_folder(UserFolder::Downloads)
+            .await?;
         assert!(Path::new(&downloads).is_dir());
         let err = client
             .storage_get_user_folder(UserFolder::Desktop)
             .await
             .unwrap_err();
-        assert_eq!(err.rpc_code(), Some(akbuzat_sdk::rpc_code::STORAGE_UNAVAILABLE));
+        assert_eq!(
+            err.rpc_code(),
+            Some(akbuzat_sdk::rpc_code::STORAGE_UNAVAILABLE)
+        );
 
         // Verify CLI subcommands against the same live HTTP endpoint.
         let out = tokio::process::Command::new("akbuzat")

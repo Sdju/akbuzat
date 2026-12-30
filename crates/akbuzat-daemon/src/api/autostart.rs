@@ -220,6 +220,7 @@ mod tests {
             shortcuts_changed: Default::default(),
             shortcut_capabilities: Default::default(),
             power: crate::api::power::PowerManager::new(),
+            metrics: crate::runtime::metrics::MetricsCollector::new(),
             tray: crate::tray::TrayManager::noop(&[]),
             autostart: AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),

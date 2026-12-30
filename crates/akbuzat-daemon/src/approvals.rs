@@ -190,7 +190,11 @@ mod tests {
             toml::from_str("id='demo'\nargv=['demo']\npermissions=['apps.list','tray.manage']")
                 .unwrap();
         let mut approval = Approval::new(&app).unwrap();
-        approval.permissions = vec!["admin".into(), "apps.list".into(), "notifications.show".into()];
+        approval.permissions = vec![
+            "admin".into(),
+            "apps.list".into(),
+            "notifications.show".into(),
+        ];
         assert_eq!(
             approval.effective(&app),
             ["apps.list", "notifications.show"]

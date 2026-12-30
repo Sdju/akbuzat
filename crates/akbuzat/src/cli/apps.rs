@@ -236,6 +236,13 @@ pub enum AppsCommand {
         follow: bool,
     },
 
+    /// Inspect current CPU, memory, and process-count metrics for a managed application.
+    Metrics {
+        /// Application identifier.
+        #[arg(value_name = "ID")]
+        id: String,
+    },
+
     /// Register a new process, Docker, Podman, Compose, or static/SPA application dynamically without restarting the daemon.
     Add(Box<AddAppArgs>),
 
@@ -308,6 +315,7 @@ pub(crate) async fn run(command: AppsCommand, ctx: ExecContext<'_>) -> Result<()
         }
         AppsCommand::Start { id } => ctx.call("apps.start", json!({ "id": id })).await,
         AppsCommand::Stop { id } => ctx.call("apps.stop", json!({ "id": id })).await,
+        AppsCommand::Metrics { id } => ctx.call("apps.metrics", json!({ "id": id })).await,
         AppsCommand::Logs { id, lines, follow } => {
             ctx.call("apps.logs", json!({ "id": id, "tail": lines }))
                 .await?;

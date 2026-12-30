@@ -90,6 +90,23 @@ class AppLogsResponse(TypedDict):
     lines: list[AppLogEntry]
 
 
+MetricsSource = Literal["procfs", "docker", "podman", "none"]
+
+
+class AppMetrics(TypedDict):
+    id: str
+    running: bool
+    runtime: AppRuntime
+    available: bool
+    source: MetricsSource
+    sampledAtMs: int | None
+    intervalMs: int
+    cpuPercent: float | None
+    memoryBytes: int | None
+    processCount: int | None
+    reason: str | None
+
+
 class ConfigReloadResult(TypedDict):
     reloaded: bool
     added: list[str]

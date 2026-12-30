@@ -238,7 +238,12 @@ async fn serve_static(
     if is_app_subdomain(&hub, &headers) {
         return serve_subdomain_path(&hub, &path).await;
     }
-    if path == "v1" || path.starts_with("v1/") || path == "index.html" || path == "sw.js" || path == "proxy.html" {
+    if path == "v1"
+        || path.starts_with("v1/")
+        || path == "index.html"
+        || path == "sw.js"
+        || path == "proxy.html"
+    {
         return StatusCode::NOT_FOUND.into_response();
     }
     serve_hub_ui_path(&hub, &path).await
@@ -560,20 +565,35 @@ mod tests {
         let root = http_get_with_host(addr, "hub.example.com", "/", &[]).await;
         assert!(root.contains("<html>remote</html>"), "{root}");
         let operator = http_get_with_host(addr, "hub.example.com", "/index.html", &[]).await;
-        assert!(operator.starts_with("HTTP/1.1 404 Not Found\r\n"), "{operator}");
+        assert!(
+            operator.starts_with("HTTP/1.1 404 Not Found\r\n"),
+            "{operator}"
+        );
         let root_sw = http_get_with_host(addr, "hub.example.com", "/sw.js", &[]).await;
-        assert!(root_sw.starts_with("HTTP/1.1 404 Not Found\r\n"), "{root_sw}");
+        assert!(
+            root_sw.starts_with("HTTP/1.1 404 Not Found\r\n"),
+            "{root_sw}"
+        );
         let root_proxy = http_get_with_host(addr, "hub.example.com", "/proxy.html", &[]).await;
-        assert!(root_proxy.starts_with("HTTP/1.1 404 Not Found\r\n"), "{root_proxy}");
+        assert!(
+            root_proxy.starts_with("HTTP/1.1 404 Not Found\r\n"),
+            "{root_proxy}"
+        );
 
         // Isolated app subdomain serves proxy.html bootstrap, /sw.js, and /_akbuzat/* only.
         let sub_host = "myide--pc1.hub.example.com";
         let sub_root = http_get_with_host(addr, sub_host, "/", &[]).await;
-        assert!(sub_root.contains("<html>proxy-bootstrap</html>"), "{sub_root}");
+        assert!(
+            sub_root.contains("<html>proxy-bootstrap</html>"),
+            "{sub_root}"
+        );
         let boot = http_get_with_host(addr, sub_host, "/_akbuzat/boot", &[]).await;
         assert!(boot.contains("<html>proxy-bootstrap</html>"), "{boot}");
         let sub_nested = http_get_with_host(addr, sub_host, "/settings/profile", &[]).await;
-        assert!(sub_nested.contains("<html>proxy-bootstrap</html>"), "{sub_nested}");
+        assert!(
+            sub_nested.contains("<html>proxy-bootstrap</html>"),
+            "{sub_nested}"
+        );
 
         let sub_sw = http_get_with_host(addr, sub_host, "/sw.js", &[]).await;
         assert!(sub_sw.starts_with("HTTP/1.1 200 OK\r\n"), "{sub_sw}");
@@ -617,9 +637,17 @@ mod tests {
             ("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ=="),
         ];
 
-        let unauth =
-            http_get_with_host(addr, "localhost", &format!("/v1/listen/{route}"), &ws_headers).await;
-        assert!(unauth.starts_with("HTTP/1.1 401 Unauthorized\r\n"), "{unauth}");
+        let unauth = http_get_with_host(
+            addr,
+            "localhost",
+            &format!("/v1/listen/{route}"),
+            &ws_headers,
+        )
+        .await;
+        assert!(
+            unauth.starts_with("HTTP/1.1 401 Unauthorized\r\n"),
+            "{unauth}"
+        );
 
         // Query-string token must be rejected so secrets never leak via URL logs.
         let query_tok = http_get_with_host(
@@ -647,7 +675,10 @@ mod tests {
             ],
         )
         .await;
-        assert!(wrong.starts_with("HTTP/1.1 401 Unauthorized\r\n"), "{wrong}");
+        assert!(
+            wrong.starts_with("HTTP/1.1 401 Unauthorized\r\n"),
+            "{wrong}"
+        );
 
         // Join without listen returns 404 (not 401), since join is authorized by secret route + Noise KK.
         let join =

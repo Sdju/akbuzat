@@ -68,8 +68,11 @@ pub(super) async fn run(command: LaunchCommand, ctx: ExecContext<'_>) -> Result<
             ctx.call("launch.isProtocolRegistered", params).await
         }
         LaunchCommand::RegisterProtocol { id, scheme } => {
-            ctx.call("launch.registerProtocol", json!({ "id": id, "scheme": scheme }))
-                .await
+            ctx.call(
+                "launch.registerProtocol",
+                json!({ "id": id, "scheme": scheme }),
+            )
+            .await
         }
         LaunchCommand::UnregisterProtocol { id, scheme } => {
             ctx.call(

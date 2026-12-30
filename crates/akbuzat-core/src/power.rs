@@ -32,10 +32,7 @@ pub struct PowerLeaseInfo {
 /// Validates and trims a human-readable inhibition reason (1..=256 bytes, no control chars).
 pub fn validate_reason(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 256
-        || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f)
-    {
+    if trimmed.is_empty() || trimmed.len() > 256 || trimmed.bytes().any(|b| b < 0x20 || b == 0x7f) {
         return None;
     }
     Some(trimmed.to_owned())

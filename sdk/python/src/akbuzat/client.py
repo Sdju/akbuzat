@@ -20,6 +20,7 @@ from .types import (
     ApiMethodDescription,
     ApiSchema,
     AppLogsResponse,
+    AppMetrics,
     ClientQrResult,
     ConfigReloadResult,
     EventMessage,
@@ -158,6 +159,9 @@ class _AppsNamespace:
         if tail is not None:
             params["tail"] = tail
         return self._client.rpc("apps.logs", params)
+
+    def metrics(self, app_id: str) -> AppMetrics:
+        return self._client.rpc("apps.metrics", {"id": app_id})
 
     def add(self, config: dict[str, Any], *, persist: bool = True) -> dict[str, Any]:
         return self._client.rpc("apps.add", {"config": config, "persist": persist})

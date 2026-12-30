@@ -262,6 +262,10 @@ impl AkbuzatClient {
         self.rpc("apps.logs", params).await
     }
 
+    pub async fn apps_metrics(&self, id: &str) -> SdkResult<crate::AppMetrics> {
+        self.rpc("apps.metrics", json!({ "id": id })).await
+    }
+
     pub async fn apps_add(&self, config: Value, persist: bool) -> SdkResult<AppAddResult> {
         self.rpc("apps.add", json!({ "config": config, "persist": persist }))
             .await
@@ -336,7 +340,8 @@ impl AkbuzatClient {
         ttl: u64,
         app: Option<&str>,
     ) -> SdkResult<Lease> {
-        self.lifecycle_hold_with_sleep(reason, ttl, false, app).await
+        self.lifecycle_hold_with_sleep(reason, ttl, false, app)
+            .await
     }
 
     pub async fn lifecycle_hold_with_sleep(

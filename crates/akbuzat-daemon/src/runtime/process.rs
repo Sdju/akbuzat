@@ -317,6 +317,40 @@ impl Instance {
         self.child.is_some()
     }
 
+    pub fn metrics_target(&mut self) -> crate::runtime::metrics::MetricsTarget {
+        let running = self.running();
+        let instance_id = self
+            .session
+            .lock()
+            .unwrap()
+            .launch
+            .instance_id()
+            .map(ToOwned::to_owned);
+        crate::runtime::metrics::MetricsTarget {
+            app_id: self.app.id.clone(),
+            runtime: self.app.runtime,
+            running,
+            instance_id,
+            root_pid: self.child.as_ref().and_then(|(c, _)| c.id()),
+            container_name: self.active_container.clone(),
+            compose_project: self.active_compose_project.clone(),
+            compose_engine: self.app.compose.as_ref().and_then(|c| c.engine.clone()),
+            compose_files: self
+                .app
+                .compose
+                .as_ref()
+                .map(|c| c.files.clone())
+                .unwrap_or_default(),
+            compose_profiles: self
+                .app
+                .compose
+                .as_ref()
+                .map(|c| c.profiles.clone())
+                .unwrap_or_default(),
+            cwd: self.app.cwd.clone(),
+        }
+    }
+
     fn clear_runtime_state(&mut self) {
         self.child = None;
         self.active_container = None;

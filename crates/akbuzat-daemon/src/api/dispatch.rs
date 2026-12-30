@@ -40,9 +40,8 @@ impl Api {
                 "admin": caller.admin(),
                 "permissions": caller.permissions,
             })),
-            "permissions.list" | "permissions.grant" | "permissions.revoke" | "permissions.deny" => {
-                self.permissions_operator(caller, method, params).await
-            }
+            "permissions.list" | "permissions.grant" | "permissions.revoke"
+            | "permissions.deny" => self.permissions_operator(caller, method, params).await,
             "permissions.query" => self.permissions_query(caller, params),
             "permissions.request" => self.permissions_request(caller, params),
             "clients.list" => self.clients_list(caller).await,
@@ -60,6 +59,7 @@ impl Api {
                 self.apps_control(caller, method, params).await
             }
             "apps.logs" => self.apps_logs(caller, params).await,
+            "apps.metrics" => self.apps_metrics(caller, params).await,
             "apps.add" => self.apps_add(caller, params).await,
             "apps.remove" => self.apps_remove(caller, params).await,
             "autostart.status" => self.autostart_status(caller).await,
@@ -91,7 +91,9 @@ impl Api {
             "dialogs.pickDirectory" | "dialogs.openFiles" | "dialogs.saveFile" => {
                 self.dialogs_rpc(caller, method, params).await
             }
-            "shell.openExternal" | "shell.openPath" | "shell.showItemInFolder"
+            "shell.openExternal"
+            | "shell.openPath"
+            | "shell.showItemInFolder"
             | "shell.trashItem" => self.shell_rpc(caller, method, params).await,
             "launch.info"
             | "launch.isProtocolRegistered"
@@ -109,14 +111,14 @@ impl Api {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::{runtime::process::Registry, state::session::SharedSession};
     use akbuzat_tunnel::GrantStore;
     use std::{collections::HashMap, sync::RwLock};
     use tokio::sync::broadcast;
 
-    pub(in crate::api) fn test_api(permissions: &[&str]) -> (Api, SharedSession) {
+    pub(crate) fn test_api(permissions: &[&str]) -> (Api, SharedSession) {
         let session = SharedSession::default();
         {
             let mut s = session.lock().unwrap();
@@ -135,6 +137,7 @@ pub(super) mod tests {
             shortcuts_changed: Default::default(),
             shortcut_capabilities: Default::default(),
             power: crate::api::power::PowerManager::new(),
+            metrics: crate::runtime::metrics::MetricsCollector::new(),
             tray: crate::tray::TrayManager::noop(&[]),
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),

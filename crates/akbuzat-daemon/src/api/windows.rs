@@ -375,11 +375,7 @@ pub(crate) fn open_window(req: &ResolvedOpenRequest) -> std::io::Result<WindowOp
 }
 
 /// Helper for fire-and-forget `open_window` actions from tray, shortcuts, and notifications.
-pub(crate) fn open_app_window_detached(
-    app: &AppConfig,
-    url: String,
-    runtime_dir: Option<&Path>,
-) {
+pub(crate) fn open_app_window_detached(app: &AppConfig, url: String, runtime_dir: Option<&Path>) {
     let opts = WindowOpenOptions {
         mode: Some(WindowMode::App),
         ..Default::default()
@@ -602,7 +598,11 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt;
             let profile_dir = tmp.join("window-profiles").join("demo");
-            let mode = std::fs::metadata(&profile_dir).unwrap().permissions().mode() & 0o777;
+            let mode = std::fs::metadata(&profile_dir)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(mode, 0o700);
         }
 
@@ -698,7 +698,11 @@ mod tests {
         );
 
         // Grant windows.open
-        session.lock().unwrap().permissions.push(WINDOWS_OPEN.into());
+        session
+            .lock()
+            .unwrap()
+            .permissions
+            .push(WINDOWS_OPEN.into());
         let app_caller = api.identify("app-secret").unwrap();
 
         // Cross-app request is rejected

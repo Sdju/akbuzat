@@ -304,6 +304,20 @@ class MockDaemon:
             return ok({"id": params["id"], "running": method != "apps.stop"})
         if method == "apps.logs":
             return ok({"id": params["id"], "lines": [{"seq": 1, "tsMs": 1000, "stream": "stdout", "line": "hi"}]})
+        if method == "apps.metrics":
+            return ok({
+                "id": params["id"],
+                "running": True,
+                "runtime": "process",
+                "available": True,
+                "source": "procfs",
+                "sampledAtMs": 1000,
+                "intervalMs": 2000,
+                "cpuPercent": 12.5,
+                "memoryBytes": 16_777_216,
+                "processCount": 2,
+                "reason": None,
+            })
         if method == "apps.add":
             return ok({"id": params["config"]["id"], "added": True, "persisted": params.get("persist", True)})
         if method == "apps.remove":
@@ -591,6 +605,10 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.apps.start("myide")["running"] is True
         assert client.apps.stop("myide")["running"] is False
         assert len(client.apps.logs("myide", tail=10)["lines"]) == 1
+        metrics = client.apps.metrics("myide")
+        assert metrics["available"] is True
+        assert metrics["cpuPercent"] == 12.5
+        assert metrics["processCount"] == 2
         assert client.apps.add({"id": "spa", "runtime": "static"})["added"] is True
         assert client.apps.remove("spa")["removed"] is True
         assert client.config.reload()["reloaded"] is True
@@ -725,6 +743,7 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert await client.power.release(pwr["id"]) is True
             assert not (await client.desktop.uninstall("myide"))["installed"]
             assert await client.apps.list() == ["myide", "postgres"]
+            assert (await client.apps.metrics("myide"))["cpuPercent"] == 12.5
             assert await client.services.call("echo.copy", {"async": True}) == {"async": True}
 
             async with await client.lifecycle.hold("AsyncBuild", ttl=1) as lease:

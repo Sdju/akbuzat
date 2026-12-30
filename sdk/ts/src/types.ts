@@ -198,6 +198,22 @@ export interface AppConfig {
   wildcard?: boolean
 }
 
+export type MetricsSource = 'procfs' | 'docker' | 'podman' | 'none'
+
+export interface AppMetrics {
+  id: string
+  running: boolean
+  runtime: AppRuntime
+  available: boolean
+  source: MetricsSource
+  sampledAtMs: number | null
+  intervalMs: number
+  cpuPercent: number | null
+  memoryBytes: number | null
+  processCount: number | null
+  reason: string | null
+}
+
 export interface AppStatus {
   id: string
   running: boolean

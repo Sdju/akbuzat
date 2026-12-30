@@ -341,7 +341,8 @@ async fn shortcuts_capabilities_requires_permission_and_reports_state() {
     let app = api.identify("app-secret").unwrap();
     let op = api.identify("operator").unwrap();
     assert_eq!(
-        api.dispatch(&app, "shortcuts.capabilities", &json!({})).await,
+        api.dispatch(&app, "shortcuts.capabilities", &json!({}))
+            .await,
         Err(PERMISSION_DENIED)
     );
     let op_caps = api
@@ -726,7 +727,10 @@ async fn shortcut_portal_hold_press_release() -> akbuzat_core::Result<()> {
                 conn: conn_slot.clone(),
             },
         )?
-        .serve_at("/org/freedesktop/portal/desktop/session/test/s1", PortalSession)?
+        .serve_at(
+            "/org/freedesktop/portal/desktop/session/test/s1",
+            PortalSession,
+        )?
         .name("org.freedesktop.portal.Desktop")?
         .build()
         .await?;

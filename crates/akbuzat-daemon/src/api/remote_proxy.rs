@@ -700,7 +700,8 @@ async fn proxy_tcp_http(
     let mut headers = Vec::new();
     for (name, value) in response.headers() {
         if let Ok(val) = value.to_str() {
-            if let Some(pair) = sanitize_response_header(name.as_str(), val, Some(port), host_header)
+            if let Some(pair) =
+                sanitize_response_header(name.as_str(), val, Some(port), host_header)
             {
                 headers.push(pair);
             }
@@ -1304,7 +1305,10 @@ mod tests {
         let login = SessionCookies::new(Some(jar.clone()), "/login").unwrap();
         let app = SessionCookies::new(Some(jar.clone()), "/app/ws").unwrap();
         let other = SessionCookies::new(Some(Arc::default()), "/app/ws").unwrap();
-        let mut headers = vec![("set-cookie".into(), "sid=1; Path=/app; Secure; HttpOnly".into())];
+        let mut headers = vec![(
+            "set-cookie".into(),
+            "sid=1; Path=/app; Secure; HttpOnly".into(),
+        )];
         login.store(&mut headers);
         assert!(headers.is_empty());
         app.attach(&mut headers);
@@ -1313,7 +1317,10 @@ mod tests {
         assert!(headers.is_empty());
         login.attach(&mut headers);
         assert!(headers.is_empty());
-        login.store(&mut vec![("set-cookie".into(), "sid=; Path=/app; Max-Age=0".into())]);
+        login.store(&mut vec![(
+            "set-cookie".into(),
+            "sid=; Path=/app; Max-Age=0".into(),
+        )]);
         app.attach(&mut headers);
         assert!(headers.is_empty());
     }
@@ -1337,15 +1344,27 @@ mod tests {
             "sid=abc; Path=/; HttpOnly"
         );
         assert_eq!(
-            rewrite_local_location("http://127.0.0.1:4180/login?next=/", Some(4180), "myide.ak.localhost"),
+            rewrite_local_location(
+                "http://127.0.0.1:4180/login?next=/",
+                Some(4180),
+                "myide.ak.localhost"
+            ),
             "/login?next=/"
         );
         assert_eq!(
-            rewrite_local_location("https://myide.ak.localhost:8443/dash#top", Some(4180), "myide.ak.localhost:8443"),
+            rewrite_local_location(
+                "https://myide.ak.localhost:8443/dash#top",
+                Some(4180),
+                "myide.ak.localhost:8443"
+            ),
             "/dash#top"
         );
         assert_eq!(
-            rewrite_local_location("https://oauth.example.com/auth", Some(4180), "myide.ak.localhost"),
+            rewrite_local_location(
+                "https://oauth.example.com/auth",
+                Some(4180),
+                "myide.ak.localhost"
+            ),
             "https://oauth.example.com/auth"
         );
     }
@@ -1355,7 +1374,9 @@ mod tests {
     async fn streams_chunked_unix_body_incrementally() {
         let (tx, mut rx) = mpsc::channel(16);
         let wire = b"5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n".to_vec();
-        let ok = stream_chunked_body(&[][..], wire, &tx, 7, || {}).await.unwrap();
+        let ok = stream_chunked_body(&[][..], wire, &tx, 7, || {})
+            .await
+            .unwrap();
         assert!(ok);
         drop(tx);
         let mut out = Vec::new();

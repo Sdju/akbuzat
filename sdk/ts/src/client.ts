@@ -12,6 +12,7 @@ import type {
   AppConfig,
   AppLifecycleEvent,
   AppLogsResponse,
+  AppMetrics,
   AppRemoveResult,
   AppStatus,
   DesktopResult,
@@ -213,6 +214,7 @@ export class AkbuzatClient implements Disposable {
     stop: (id: string) => this.rpc<AppStatus>('apps.stop', { id }),
     logs: (id: string, tail?: number) =>
       this.rpc<AppLogsResponse>('apps.logs', tail === undefined ? { id } : { id, tail }),
+    metrics: (id: string) => this.rpc<AppMetrics>('apps.metrics', { id }),
     add: (config: AppConfig, persist = true) =>
       this.rpc<AppAddResult>('apps.add', { config, persist }),
     remove: (id: string, persist = true) =>

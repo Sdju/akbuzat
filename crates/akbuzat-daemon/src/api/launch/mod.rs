@@ -51,6 +51,10 @@ pub(crate) struct LaunchState {
 }
 
 impl LaunchState {
+    pub(crate) fn instance_id(&self) -> Option<&str> {
+        (!self.instance_id.is_empty()).then_some(self.instance_id.as_str())
+    }
+
     pub(crate) fn mark_started(&mut self, instance_id: String, initial: Option<LaunchPayload>) {
         self.instance_id = instance_id;
         self.initial = initial;

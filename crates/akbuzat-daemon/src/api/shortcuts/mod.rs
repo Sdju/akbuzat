@@ -344,7 +344,8 @@ impl Binding {
             })
             .unwrap_or(false);
         if was_held {
-            s.shortcuts.push_synthetic_release(&self.app, &self.spec, reason);
+            s.shortcuts
+                .push_synthetic_release(&self.app, &self.spec, reason);
         }
     }
 
@@ -371,9 +372,7 @@ impl Binding {
             return;
         };
         let mut s = self.session.lock().unwrap();
-        if s.token.is_none()
-            || (self.dynamic && self.token != s.token)
-            || !allowed(&s.permissions)
+        if s.token.is_none() || (self.dynamic && self.token != s.token) || !allowed(&s.permissions)
         {
             return;
         }
@@ -411,9 +410,7 @@ impl Binding {
         mut self,
         api: Arc<Api>,
         until: Instant,
-        grants: impl std::future::Future<
-            Output = akbuzat_core::Result<HashSet<String>>,
-        >,
+        grants: impl std::future::Future<Output = akbuzat_core::Result<HashSet<String>>>,
     ) {
         let current = || {
             api.sessions
@@ -580,10 +577,14 @@ async fn detect_linux_backend() -> LinuxBackend {
             return LinuxBackend::Portal;
         }
         if prefer == "portal" {
-            return LinuxBackend::None("org.freedesktop.portal.GlobalShortcuts is not available".into());
+            return LinuxBackend::None(
+                "org.freedesktop.portal.GlobalShortcuts is not available".into(),
+            );
         }
     }
-    LinuxBackend::None("no supported Linux shortcut backend (KGlobalAccel or GlobalShortcuts portal)".into())
+    LinuxBackend::None(
+        "no supported Linux shortcut backend (KGlobalAccel or GlobalShortcuts portal)".into(),
+    )
 }
 
 async fn run(api: Arc<Api>, mut stop: oneshot::Receiver<()>) {

@@ -27,6 +27,7 @@ const captions: Record<string, string> = {
   "apps.start": "Запуск",
   "apps.stop": "Остановка",
   "apps.logs": "Чтение журналов",
+  "apps.metrics": "Метрики ресурсов",
   "apps.remove": "Удаление приложения",
   "lifecycle.hold": "Удержание своего процесса",
   "lifecycle.list": "Просмотр удержаний",
@@ -66,7 +67,7 @@ function title(scope: string) {
 }
 function targetsFor(scope: string) {
   if (
-    !/^(apps\.(get|start|stop|logs|remove)|clients\.(qr|revoke)|autostart\.set|tray\.get|lifecycle\.list|power\.list)\.\*$/.test(
+    !/^(apps\.(get|start|stop|logs|metrics|remove)|clients\.(qr|revoke)|autostart\.set|tray\.get|lifecycle\.list|power\.list)\.\*$/.test(
       scope,
     )
   )

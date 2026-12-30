@@ -6,6 +6,7 @@ export {
   emitEvent,
   fetchApiSchema,
   fetchAppLogs,
+  fetchAppMetrics,
   fetchAutostartStatus,
   fetchClientQr,
   fetchHubConfig,

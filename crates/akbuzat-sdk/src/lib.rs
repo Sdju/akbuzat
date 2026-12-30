@@ -24,6 +24,7 @@ pub use akbuzat_core::dialog::{
 pub use akbuzat_core::launch::{
     LaunchDispatchRequest, LaunchInfo, LaunchPayload, ProtocolRegistration, ProtocolStatus,
 };
+pub use akbuzat_core::metrics::{AppMetrics, MetricsSource};
 pub use akbuzat_core::notification::{Notification, NotificationAction};
 pub use akbuzat_core::power::{PowerGrant, PowerLeaseInfo};
 pub use akbuzat_core::shell::{
@@ -125,12 +126,22 @@ mod tests {
                     "desktop": null
                 }
             })),
-            "storage.getUserFolder" => Ok(json!(format!("/home/u/{}", params["name"].as_str().unwrap_or("")))),
-            "storage.getAppFolder" => Ok(json!(format!("/tmp/ak/myide/{}", params["name"].as_str().unwrap_or("")))),
+            "storage.getUserFolder" => Ok(json!(format!(
+                "/home/u/{}",
+                params["name"].as_str().unwrap_or("")
+            ))),
+            "storage.getAppFolder" => Ok(json!(format!(
+                "/tmp/ak/myide/{}",
+                params["name"].as_str().unwrap_or("")
+            ))),
             "dialogs.pickDirectory" => Ok(json!({ "canceled": false, "path": "/tmp/project" })),
-            "dialogs.openFiles" => Ok(json!({ "canceled": false, "paths": ["/tmp/a.txt", "/tmp/b.txt"] })),
+            "dialogs.openFiles" => {
+                Ok(json!({ "canceled": false, "paths": ["/tmp/a.txt", "/tmp/b.txt"] }))
+            }
             "dialogs.saveFile" => Ok(json!({ "canceled": false, "path": "/tmp/out.pdf" })),
-            "shell.openExternal" | "shell.openPath" | "shell.showItemInFolder"
+            "shell.openExternal"
+            | "shell.openPath"
+            | "shell.showItemInFolder"
             | "shell.trashItem" => Ok(json!(true)),
             "launch.info" => Ok(json!({
                 "app": params["app"].as_str().unwrap_or("myide"),
@@ -237,6 +248,19 @@ mod tests {
             "apps.logs" => Ok(json!({
                 "id": params["id"],
                 "lines": [{ "seq": 1, "tsMs": 1000, "stream": "stdout", "line": "ready" }]
+            })),
+            "apps.metrics" => Ok(json!({
+                "id": params["id"],
+                "running": true,
+                "runtime": "process",
+                "available": true,
+                "source": "procfs",
+                "sampledAtMs": 1000,
+                "intervalMs": 2000,
+                "cpuPercent": 12.5,
+                "memoryBytes": 16_777_216,
+                "processCount": 2,
+                "reason": null
             })),
             "apps.add" => Ok(json!({
                 "id": params["config"]["id"],
@@ -537,21 +561,27 @@ mod tests {
         assert_eq!(launch_info.app, "myide");
         assert_eq!(launch_info.protocols, vec!["projector"]);
         assert!(launch_info.initial.unwrap().cold_start);
-        assert!(client
-            .launch_is_protocol_registered("projector", None)
-            .await
-            .unwrap()
-            .registered);
-        assert!(client
-            .launch_register_protocol("myide", "projector")
-            .await
-            .unwrap()
-            .registered);
-        assert!(!client
-            .launch_unregister_protocol("myide", "projector")
-            .await
-            .unwrap()
-            .registered);
+        assert!(
+            client
+                .launch_is_protocol_registered("projector", None)
+                .await
+                .unwrap()
+                .registered
+        );
+        assert!(
+            client
+                .launch_register_protocol("myide", "projector")
+                .await
+                .unwrap()
+                .registered
+        );
+        assert!(
+            !client
+                .launch_unregister_protocol("myide", "projector")
+                .await
+                .unwrap()
+                .registered
+        );
         let dispatched = client
             .launch_dispatch(&LaunchDispatchRequest {
                 id: "myide".into(),
@@ -616,7 +646,10 @@ mod tests {
                 .id,
             "myide"
         );
-        let pwr = client.power_inhibit("Training", Some(300), None).await.unwrap();
+        let pwr = client
+            .power_inhibit("Training", Some(300), None)
+            .await
+            .unwrap();
         assert_eq!(pwr.backend, "systemd-logind");
         assert_eq!(client.power_list(None).await.unwrap().len(), 1);
         assert_eq!(client.power_renew(&pwr.id, None).await.unwrap().id, pwr.id);
@@ -633,6 +666,10 @@ mod tests {
                 .len(),
             1
         );
+        let metrics = client.apps_metrics("myide").await.unwrap();
+        assert!(metrics.available);
+        assert_eq!(metrics.cpu_percent, Some(12.5));
+        assert_eq!(metrics.process_count, Some(2));
         assert!(
             client
                 .apps_add(json!({ "id": "spa", "runtime": "static" }), true)

@@ -168,6 +168,20 @@ async function startMockDaemon(expectedToken = 'test-token') {
         return { id: params.id, running: method !== 'apps.stop', domains: [`${params.id}.ak.localhost`] }
       case 'apps.logs':
         return { id: params.id, lines: [{ seq: 1, tsMs: 1000, stream: 'stdout', line: 'ready' }] }
+      case 'apps.metrics':
+        return {
+          id: params.id,
+          running: true,
+          runtime: 'process',
+          available: true,
+          source: 'procfs',
+          sampledAtMs: 1000,
+          intervalMs: 2000,
+          cpuPercent: 12.5,
+          memoryBytes: 16_777_216,
+          processCount: 2,
+          reason: null,
+        }
       case 'apps.add':
         return { id: (params.config as { id: string }).id, added: true, persisted: params.persist ?? true }
       case 'apps.remove':
@@ -596,6 +610,10 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       assert.equal((await client.apps.start('myide')).running, true)
       assert.equal((await client.apps.stop('myide')).running, false)
       assert.equal((await client.apps.logs('myide', 50)).lines.length, 1)
+      const metrics = await client.apps.metrics('myide')
+      assert.equal(metrics.available, true)
+      assert.equal(metrics.cpuPercent, 12.5)
+      assert.equal(metrics.processCount, 2)
       assert.equal((await client.apps.add({ id: 'spa', runtime: 'static', static: { spa: true } })).added, true)
       assert.equal((await client.apps.remove('spa')).removed, true)
       assert.equal((await client.config.reload()).reloaded, true)

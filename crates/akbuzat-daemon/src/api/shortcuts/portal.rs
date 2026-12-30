@@ -126,9 +126,10 @@ pub(super) async fn serve(api: &Arc<Api>, stop: &mut oneshot::Receiver<()>) -> R
             });
         if !unchanged {
             for (name, old) in &active {
-                if !desired.get(name).is_some_and(|b| {
-                    b.spec.keys == old.spec.keys && b.spec.mode == old.spec.mode
-                }) {
+                if !desired
+                    .get(name)
+                    .is_some_and(|b| b.spec.keys == old.spec.keys && b.spec.mode == old.spec.mode)
+                {
                     old.release_if_held(api, "lost");
                 }
             }

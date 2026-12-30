@@ -164,10 +164,7 @@ mod tests {
         assert!(matches!(
             cli.command,
             Command::RpcMethod(RpcCommand::Dialogs {
-                command: DialogsCommand::OpenFiles {
-                    multiple: true,
-                    ..
-                }
+                command: DialogsCommand::OpenFiles { multiple: true, .. }
             })
         ));
 

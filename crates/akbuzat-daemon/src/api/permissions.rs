@@ -296,10 +296,10 @@ impl Api {
         .await
         .map_err(|_| INTERNAL_ERROR)??;
 
-        let new_effective: Vec<String> = serde_json::from_value(result["effective"].clone())
-            .unwrap_or_default();
-        let admin_changed =
-            old_effective.iter().any(|p| p == "admin") != new_effective.iter().any(|p| p == "admin");
+        let new_effective: Vec<String> =
+            serde_json::from_value(result["effective"].clone()).unwrap_or_default();
+        let admin_changed = old_effective.iter().any(|p| p == "admin")
+            != new_effective.iter().any(|p| p == "admin");
 
         if admin_changed {
             let instance = self.reg.read().unwrap().get(id).cloned();
@@ -341,7 +341,10 @@ impl Api {
                     .permissions
                     .iter()
                     .any(|p| scope_matches(p, SHORTCUTS_MANAGE));
-                if !still_has_shortcuts && old_effective.iter().any(|p| scope_matches(p, SHORTCUTS_MANAGE))
+                if !still_has_shortcuts
+                    && old_effective
+                        .iter()
+                        .any(|p| scope_matches(p, SHORTCUTS_MANAGE))
                 {
                     guard.shortcuts.reset();
                     notify_shortcuts = true;
@@ -374,9 +377,7 @@ impl Api {
                     .iter()
                     .any(|p| scope_matches(p, DIALOGS_OPEN));
                 if !still_has_dialogs
-                    && old_effective
-                        .iter()
-                        .any(|p| scope_matches(p, DIALOGS_OPEN))
+                    && old_effective.iter().any(|p| scope_matches(p, DIALOGS_OPEN))
                 {
                     guard.dialog_cancel.take();
                 }
@@ -467,7 +468,12 @@ mod tests {
         );
 
         // App cannot request admin or invalid scopes.
-        for bad in ["admin", "", "unknown.scope", "events.emit.permissions.changed.demo"] {
+        for bad in [
+            "admin",
+            "",
+            "unknown.scope",
+            "events.emit.permissions.changed.demo",
+        ] {
             assert_eq!(
                 api.dispatch(&app, "permissions.request", &json!({"name": bad}))
                     .await,
@@ -478,9 +484,13 @@ mod tests {
 
         // Granted permission returns granted immediately.
         assert_eq!(
-            api.dispatch(&app, "permissions.query", &json!({"name": "lifecycle.hold"}))
-                .await
-                .unwrap()["state"],
+            api.dispatch(
+                &app,
+                "permissions.query",
+                &json!({"name": "lifecycle.hold"})
+            )
+            .await
+            .unwrap()["state"],
             "granted"
         );
         assert_eq!(
@@ -569,7 +579,11 @@ mod tests {
 
         // Resetting session clears pending and denied state.
         session.lock().unwrap().reset();
-        assert!(session.lock().unwrap().pending_permission_requests.is_empty());
+        assert!(session
+            .lock()
+            .unwrap()
+            .pending_permission_requests
+            .is_empty());
         assert!(session.lock().unwrap().denied_permissions.is_empty());
     }
 }

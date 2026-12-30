@@ -5,7 +5,7 @@ mod autostart;
 mod clients;
 mod desktop;
 mod dialogs;
-mod dispatch;
+pub(crate) mod dispatch;
 mod events;
 pub(crate) mod launch;
 pub(crate) mod notifications;
@@ -165,6 +165,7 @@ pub(crate) struct Api {
     shortcuts_changed: Arc<tokio::sync::Notify>,
     pub(crate) shortcut_capabilities: RwLock<akbuzat_core::shortcut::ShortcutCapabilities>,
     pub(crate) power: Arc<power::PowerManager>,
+    pub(crate) metrics: Arc<crate::runtime::metrics::MetricsCollector>,
     pub(crate) tray: Arc<TrayManager>,
     pub(crate) autostart: Arc<AutostartManager>,
     pub(crate) allowed_ui_hosts: RwLock<HashSet<String>>,
@@ -250,6 +251,7 @@ pub fn router(
         shortcuts_changed: Default::default(),
         shortcut_capabilities: Default::default(),
         power: power.clone(),
+        metrics: crate::runtime::metrics::MetricsCollector::new(),
         tray,
         autostart,
         allowed_ui_hosts: RwLock::new(allowed_ui_hosts),

@@ -6,8 +6,8 @@ use akbuzat_core::{
     permissions::{
         DIALOGS_OPEN, LAUNCH_RECEIVE, NOTIFICATIONS_SHOW, POWER_INHIBIT, SECRETS_READ,
         SECRETS_WRITE, SHELL_OPEN_EXTERNAL, SHELL_OPEN_PATH, SHELL_SHOW_ITEM_IN_FOLDER,
-        SHELL_TRASH_ITEM, SHORTCUTS_MANAGE, STORAGE_APP_FOLDERS, STORAGE_USER_FOLDERS,
-        TRAY_MANAGE, WINDOWS_OPEN,
+        SHELL_TRASH_ITEM, SHORTCUTS_MANAGE, STORAGE_APP_FOLDERS, STORAGE_USER_FOLDERS, TRAY_MANAGE,
+        WINDOWS_OPEN,
     },
     rpc::{Reply, RpcError, PERMISSION_DENIED},
     system::{normalize_locale_tag, CapabilityStatus, SystemCapabilities, SystemInfo},
@@ -753,8 +753,7 @@ impl Api {
         // 10. windows
         {
             let os_supported = cfg!(any(target_os = "linux", target_os = "macos", windows));
-            let chromium =
-                super::windows::find_chromium_browser_in_path("auto", env.path.as_ref());
+            let chromium = super::windows::find_chromium_browser_in_path("auto", env.path.as_ref());
             let system_launcher = if cfg!(target_os = "linux") {
                 env.find_executable("xdg-open")
             } else {
@@ -809,11 +808,7 @@ impl Api {
         {
             let os_supported = cfg!(target_os = "linux");
             let (adapter_available, backend, reason) = if !os_supported {
-                (
-                    false,
-                    "none",
-                    Some("unsupported operating system".into()),
-                )
+                (false, "none", Some("unsupported operating system".into()))
             } else {
                 let backend = if dbus.power_backend.is_empty() {
                     "none"

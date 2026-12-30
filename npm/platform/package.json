@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Sdju/akbuzat.git",
+    "url": "git+https://github.com/Sdju/akbuzat.git",
     "directory": "npm/platform"
   },
   "homepage": "https://github.com/Sdju/akbuzat#readme",

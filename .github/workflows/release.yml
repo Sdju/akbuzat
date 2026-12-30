@@ -170,6 +170,15 @@ jobs:
             --out-dir artifacts/npm \
             --pack
 
+      - name: Build, test, and pack @akbuzat/sdk
+        working-directory: sdk/ts
+        run: |
+          npm ci || npm install
+          npm version "${{ steps.version.outputs.value }}" --no-git-tag-version --allow-same-version
+          npm run build
+          npm test
+          npm pack --pack-destination ../../artifacts/npm/tarballs
+
       - name: Upload packed tarballs
         uses: actions/upload-artifact@v4
         with:
@@ -185,6 +194,7 @@ jobs:
             npm publish "artifacts/npm/packages/platform-$slug" --access public --provenance
           done
           npm publish "artifacts/npm/packages/platform" --access public --provenance
+          npm publish "sdk/ts" --access public --provenance
 
       - name: Create GitHub Release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

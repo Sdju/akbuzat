@@ -136,7 +136,7 @@ function makePlatformPackageJson(target, version) {
     license: "MIT",
     repository: {
       type: "git",
-      url: "https://github.com/Sdju/akbuzat.git",
+      url: "git+https://github.com/Sdju/akbuzat.git",
     },
     homepage: "https://github.com/Sdju/akbuzat#readme",
     bugs: {

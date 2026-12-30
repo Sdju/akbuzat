@@ -1112,5 +1112,20 @@ akbuzat apps metrics worker
 ## Проверки
 
 После сборки запустите на Linux `tests/api/run` (Node.js 22.6+, curl,
-Caddy, timeout), затем `tests/browser/run`. Обе проверки используют порт
-8443 по очереди и отдельные временные каталоги с секретами.
+Caddy, timeout), затем `tests/browser/run` и `tests/permissions/run`. Проверки
+используют порт 8443 по очереди и отдельные временные каталоги с секретами.
+
+Отдельные сквозные проверки системных API на Linux расположены в:
+
+- `tests/api/desktop` — установка и удаление ярлыков XDG
+- `tests/api/dialogs` — XDG Desktop Portal и CLI-fallback (`kdialog`/`zenity`/`yad`)
+- `tests/api/launch` — холодный/повторный запуск и регистрация URL-схем
+- `tests/api/metrics` — `apps.metrics` для процессов и контейнеров
+- `tests/api/notifications` — показ, замена, закрытие и переход по клику (для реальной графической сессии также `cargo test -p akbuzat-daemon --lib notifications_desktop -- --ignored`)
+- `tests/api/power` — `systemd-logind`, XDG Desktop Portal и `lifecycle.hold({ preventSleep: true })`
+- `tests/api/secrets` — хранение и изоляция секретов
+- `tests/api/shell` — `openExternal`, `openPath`, `showItemInFolder`, `trashItem`
+- `tests/api/shortcuts` — KDE KGlobalAccel, XDG Desktop Portal и режим удержания (`hold`)
+- `tests/api/storage` — пользовательские и постоянные каталоги приложений
+- `tests/api/system` — `system.info` и `system.capabilities`
+- `tests/api/windows` — `windows.open`, `apps.open` и действие `open_window`

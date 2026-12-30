@@ -19,6 +19,27 @@ ARM64 проверены типы и зависимости через cargo che
 | Остановка приложения | SIGTERM группе, через 5 секунд SIGKILL | Принудительное завершение Job Object |
 | Блокировка каталога | flock | Эксклюзивное открытие файла |
 
+### Покрытие системных API по ОС
+
+Актуальную доступность каждого адаптера в текущей сессии возвращает [`system.capabilities`](api.md#сведения-о-системе-и-возможности-сессии).
+
+| Подсистема | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Трей (`tray.*`) | StatusNotifierItem / dbusmenu | AppKit `NSStatusBar` | Win32 `Shell_NotifyIconW` |
+| Секреты (`secrets.*`) | Secret Service | Keychain | Credential Manager |
+| Каталоги хранения (`storage.*`) | XDG / `$HOME` | `~/Library` / `$HOME` | `LOCALAPPDATA` / `APPDATA` |
+| Сведения и диагностика (`system.*`) | Есть | Есть | Есть |
+| Запрос прав (`permissions.*`) | Есть | Есть | Есть |
+| Открытие app-окон (`windows.open`, `apps.open`) | Chromium-браузеры + `xdg-open` | Chromium-браузеры + `open` | Chromium-браузеры + системный обработчик |
+| Глобальные сочетания (`shortcuts.*`) | KDE KGlobalAccel, XDG Desktop Portal | Планируется | Планируется |
+| Уведомления (`notifications.*`) | D-Bus `org.freedesktop.Notifications` | Планируется | Планируется |
+| Ярлыки меню (`desktop.install` / `uninstall`) | XDG `.desktop` и иконки | Планируется | Планируется |
+| Нативные диалоги (`dialogs.*`) | XDG Desktop Portal + `kdialog`/`zenity`/`yad` | Планируется | Планируется |
+| Действия оболочки (`shell.*`) | `xdg-open`, `FileManager1`, XDG Trash | Планируется | Планируется |
+| Предотвращение сна (`power.*`) | `systemd-logind`, XDG Desktop Portal | Планируется | Планируется |
+| Повторный запуск и URL-схемы (`launch.*`) | Доставка событий + XDG `x-scheme-handler` | События без регистрации схем | События без регистрации схем |
+| Метрики (`apps.metrics`) | `procfs` + `docker`/`podman`/`compose` | Контейнеры (`process` планируется) | Контейнеры (`process` планируется) |
+
 Запускайте из корня проекта с Caddy в PATH. На macOS используйте короткий
 приватный путь, например `target/debug/akbuzat serve "$(mktemp -d /tmp/ak.XXXXXXXX)"`.
 На Windows можно начать с PowerShell.

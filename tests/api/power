@@ -1,0 +1,18 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+unset AKBUZAT_NO_POWER
+
+# 1. Isolated systemd-logind D-Bus test (headless, no graphical session needed).
+dbus-run-session -- sh -eu -c '
+  export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+  unset DISPLAY WAYLAND_DISPLAY
+  cargo test --locked -p akbuzat-daemon --lib power_logind_dbus -- --ignored
+'
+
+# 2. Isolated XDG Desktop Portal Inhibit fallback test (system bus unavailable, graphical session active).
+dbus-run-session -- sh -eu -c '
+  export DBUS_SYSTEM_BUS_ADDRESS="unix:path=/nonexistent-akbuzat-system-bus"
+  export DISPLAY=":99"
+  cargo test --locked -p akbuzat-daemon --lib power_portal_dbus -- --ignored
+'

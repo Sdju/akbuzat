@@ -19,6 +19,7 @@ export async function createLease(
 ): Promise<Lease> {
   const ttl = options.ttl ?? 60
   const holdParams: Record<string, unknown> = { reason, ttl }
+  if (options.preventSleep) holdParams.preventSleep = true
   if (options.app !== undefined) holdParams.app = options.app
 
   const grant = await transport.rpc<LeaseGrant>('lifecycle.hold', holdParams)

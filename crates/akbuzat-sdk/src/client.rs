@@ -214,6 +214,38 @@ impl AkbuzatClient {
         self.rpc("apps.open", json!({ "id": id })).await
     }
 
+    pub async fn apps_open_with(
+        &self,
+        id: &str,
+        options: &crate::WindowOpenOptions,
+    ) -> SdkResult<crate::WindowOpenResult> {
+        let mut params = serde_json::to_value(options)?;
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("id".into(), json!(id));
+        }
+        self.rpc("apps.open", params).await
+    }
+
+    pub async fn windows_open(
+        &self,
+        options: &crate::WindowOpenOptions,
+    ) -> SdkResult<crate::WindowOpenResult> {
+        self.rpc("windows.open", serde_json::to_value(options)?)
+            .await
+    }
+
+    pub async fn windows_open_for(
+        &self,
+        app: &str,
+        options: &crate::WindowOpenOptions,
+    ) -> SdkResult<crate::WindowOpenResult> {
+        let mut params = serde_json::to_value(options)?;
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("app".into(), json!(app));
+        }
+        self.rpc("windows.open", params).await
+    }
+
     pub async fn apps_start(&self, id: &str) -> SdkResult<AppStatus> {
         self.rpc("apps.start", json!({ "id": id })).await
     }
@@ -304,11 +336,24 @@ impl AkbuzatClient {
         ttl: u64,
         app: Option<&str>,
     ) -> SdkResult<Lease> {
+        self.lifecycle_hold_with_sleep(reason, ttl, false, app).await
+    }
+
+    pub async fn lifecycle_hold_with_sleep(
+        &self,
+        reason: impl Into<String>,
+        ttl: u64,
+        prevent_sleep: bool,
+        app: Option<&str>,
+    ) -> SdkResult<Lease> {
         let reason = reason.into();
-        let params = match app {
-            Some(id) => json!({ "reason": reason, "ttl": ttl, "app": id }),
-            None => json!({ "reason": reason, "ttl": ttl }),
-        };
+        let mut params = json!({ "reason": reason, "ttl": ttl });
+        if prevent_sleep {
+            params["preventSleep"] = json!(true);
+        }
+        if let Some(id) = app {
+            params["app"] = json!(id);
+        }
         let grant: LeaseGrant = self.rpc("lifecycle.hold", params).await?;
         Ok(Lease::start(
             self.clone(),
@@ -349,6 +394,57 @@ impl AkbuzatClient {
         let output = fut.await;
         lease.release().await?;
         Ok(output)
+    }
+
+    // -----------------------------------------------------------------------
+    // Power (Sleep Inhibition)
+    // -----------------------------------------------------------------------
+
+    pub async fn power_list(
+        &self,
+        app: Option<&str>,
+    ) -> SdkResult<Vec<akbuzat_core::power::PowerLeaseInfo>> {
+        let params = match app {
+            Some(id) => json!({ "app": id }),
+            None => json!({}),
+        };
+        self.rpc("power.list", params).await
+    }
+
+    pub async fn power_inhibit(
+        &self,
+        reason: impl Into<String>,
+        ttl: Option<u64>,
+        app: Option<&str>,
+    ) -> SdkResult<akbuzat_core::power::PowerGrant> {
+        let mut params = json!({ "reason": reason.into() });
+        if let Some(ttl) = ttl {
+            params["ttl"] = json!(ttl);
+        }
+        if let Some(id) = app {
+            params["app"] = json!(id);
+        }
+        self.rpc("power.inhibit", params).await
+    }
+
+    pub async fn power_renew(
+        &self,
+        id: &str,
+        app: Option<&str>,
+    ) -> SdkResult<akbuzat_core::power::PowerGrant> {
+        let params = match app {
+            Some(app_id) => json!({ "id": id, "app": app_id }),
+            None => json!({ "id": id }),
+        };
+        self.rpc("power.renew", params).await
+    }
+
+    pub async fn power_release(&self, id: &str, app: Option<&str>) -> SdkResult<bool> {
+        let params = match app {
+            Some(app_id) => json!({ "id": id, "app": app_id }),
+            None => json!({ "id": id }),
+        };
+        self.rpc("power.release", params).await
     }
 
     // -----------------------------------------------------------------------

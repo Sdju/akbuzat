@@ -265,6 +265,7 @@ pub async fn serve_with_options(dir: &Path, options: ServeOptions) -> Result<()>
 
     autostart.cancel().await;
     bundle.shortcuts.shutdown().await;
+    bundle.power.shutdown().await;
     tray.shutdown();
     let _ = proxy.kill().await;
     let mut had_containers = false;

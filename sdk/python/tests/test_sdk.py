@@ -31,6 +31,7 @@ from akbuzat import (
     read_akbuzat_env,
     run_stdio_service,
     tray_action_open_url,
+    tray_action_open_window,
     tray_icon_from_png_bytes,
     tray_item,
     tray_separator,
@@ -276,7 +277,27 @@ class MockDaemon:
         if method in ("desktop.install", "desktop.uninstall"):
             return ok({"id": params["id"], "installed": method == "desktop.install", "changed": True})
         if method == "apps.open":
-            return ok({"id": params["id"], "url": "https://myide.ak.localhost/"})
+            path = params.get("path") or "/"
+            mode = params.get("mode") or "tab"
+            return ok({
+                "id": params["id"],
+                "url": f"https://myide.ak.localhost{path}",
+                "mode": mode,
+                "requestedMode": mode,
+                "browser": "xdg-open",
+                "fallback": False,
+            })
+        if method == "windows.open":
+            path = params.get("path") or "/"
+            mode = params.get("mode") or "app"
+            return ok({
+                "id": params.get("app") or "myide",
+                "url": f"https://myide.ak.localhost{path}",
+                "mode": mode,
+                "requestedMode": mode,
+                "browser": "chromium",
+                "fallback": False,
+            })
         if method in ("apps.get", "apps.start", "apps.stop"):
             if params["id"] == "missing":
                 return err(int(RpcErrorCode.NOT_FOUND), "unknown application")
@@ -324,6 +345,14 @@ class MockDaemon:
                         for k, v in self.leases.items()
                     ]
                 )
+        if method == "power.inhibit":
+            return ok({"id": "pwr-1", "ttl": int(params.get("ttl", 300)), "backend": "systemd-logind"})
+        if method == "power.renew":
+            return ok({"id": params["id"], "ttl": 300, "backend": "systemd-logind"})
+        if method == "power.release":
+            return ok(True)
+        if method == "power.list":
+            return ok([{"id": "pwr-1", "reason": "Training", "ttl": 300, "remainingMs": 299000, "backend": "systemd-logind"}])
         if method == "services.list":
             return ok(["echo.copy"])
         if method == "services.call":
@@ -546,6 +575,18 @@ def test_sync_client_full_api_leases_and_events(daemon: MockDaemon) -> None:
         assert client.apps.list() == ["myide", "postgres"]
         assert client.desktop.install("myide")["installed"]
         assert client.apps.open("myide")["id"] == "myide"
+        assert client.apps.open("myide", path="/settings", mode="tab")["url"] == "https://myide.ak.localhost/settings"
+        win = client.windows.open(path="/editor", mode="app", width=1280, height=900)
+        assert win["url"] == "https://myide.ak.localhost/editor"
+        assert win["mode"] == "app"
+        assert win["fallback"] is False
+        assert tray_action_open_window("/editor") == {"type": "open_window", "path": "/editor"}
+        assert client.notifications.show("job-win", "Done", action={"type": "open_window", "path": "/jobs/42"}) is True
+        pwr = client.power.inhibit("Training", ttl=300)
+        assert pwr["backend"] == "systemd-logind"
+        assert len(client.power.list()) == 1
+        assert client.power.renew(pwr["id"])["id"] == pwr["id"]
+        assert client.power.release(pwr["id"]) is True
         assert not client.desktop.uninstall("myide")["installed"]
         assert client.apps.start("myide")["running"] is True
         assert client.apps.stop("myide")["running"] is False
@@ -669,9 +710,19 @@ def test_async_client_leases_and_events(daemon: MockDaemon) -> None:
             assert (await client.shortcuts.list())[0]["mode"] == "hold"
             assert await client.shortcuts.unregister("dictate") is True
             assert await client.notifications.show("job", "Done") is True
+            assert await client.notifications.show("job-win", "Done", action=tray_action_open_window("/jobs/42")) is True
             assert await client.notifications.close("job") is True
             assert (await client.desktop.install("myide"))["installed"]
             assert (await client.apps.open("myide"))["id"] == "myide"
+            assert (await client.apps.open("myide", path="/settings", mode="tab"))["url"] == "https://myide.ak.localhost/settings"
+            win = await client.windows.open(path="/editor", mode="app", width=1280, height=900)
+            assert win["url"] == "https://myide.ak.localhost/editor"
+            assert win["mode"] == "app"
+            pwr = await client.power.inhibit("Training", ttl=300)
+            assert pwr["backend"] == "systemd-logind"
+            assert len(await client.power.list()) == 1
+            assert (await client.power.renew(pwr["id"]))["id"] == pwr["id"]
+            assert await client.power.release(pwr["id"]) is True
             assert not (await client.desktop.uninstall("myide"))["installed"]
             assert await client.apps.list() == ["myide", "postgres"]
             assert await client.services.call("echo.copy", {"async": True}) == {"async": True}

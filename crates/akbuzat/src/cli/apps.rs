@@ -172,8 +172,40 @@ pub enum AppsCommand {
         id: String,
     },
 
-    /// Start the app and open its current URL in the default browser.
-    Open { id: String },
+    /// Start the app and open its current URL in a window or the default browser.
+    Open {
+        /// Application identifier.
+        #[arg(value_name = "ID")]
+        id: String,
+
+        /// Relative path inside the application (must start with `/`, defaults to `/`).
+        #[arg(long, value_name = "PATH")]
+        path: Option<String>,
+
+        /// Force opening in a regular system browser tab (`mode = "tab"`).
+        #[arg(long, conflicts_with = "mode")]
+        browser: bool,
+
+        /// Window mode override (`app` or `tab`).
+        #[arg(long, value_name = "MODE")]
+        mode: Option<String>,
+
+        /// Browser family preference (`auto`, `system`, `chromium`, `chrome`, `brave`, `edge`, `vivaldi`).
+        #[arg(long = "window-browser", value_name = "NAME")]
+        window_browser: Option<String>,
+
+        /// Window width in pixels (must be paired with `--height`).
+        #[arg(long, value_name = "PX")]
+        width: Option<u32>,
+
+        /// Window height in pixels (must be paired with `--width`).
+        #[arg(long, value_name = "PX")]
+        height: Option<u32>,
+
+        /// Browser profile name (`isolated` or a Chromium profile directory name).
+        #[arg(long, value_name = "PROFILE")]
+        profile: Option<String>,
+    },
 
     /// Start an application (and its `depends_on` dependencies) if not already running.
     Start {
@@ -240,7 +272,40 @@ pub(crate) async fn run(command: AppsCommand, ctx: ExecContext<'_>) -> Result<()
     match command {
         AppsCommand::List => ctx.call("apps.list", json!({})).await,
         AppsCommand::Get { id } => ctx.call("apps.get", json!({ "id": id })).await,
-        AppsCommand::Open { id } => ctx.call("apps.open", json!({ "id": id })).await,
+        AppsCommand::Open {
+            id,
+            path,
+            browser,
+            mode,
+            window_browser,
+            width,
+            height,
+            profile,
+        } => {
+            let mut params = Map::new();
+            params.insert("id".into(), json!(id));
+            if let Some(path) = path {
+                params.insert("path".into(), json!(path));
+            }
+            if browser {
+                params.insert("mode".into(), json!("tab"));
+            } else if let Some(mode) = mode {
+                params.insert("mode".into(), json!(mode));
+            }
+            if let Some(window_browser) = window_browser {
+                params.insert("browser".into(), json!(window_browser));
+            }
+            if let Some(width) = width {
+                params.insert("width".into(), json!(width));
+            }
+            if let Some(height) = height {
+                params.insert("height".into(), json!(height));
+            }
+            if let Some(profile) = profile {
+                params.insert("profile".into(), json!(profile));
+            }
+            ctx.call("apps.open", Value::Object(params)).await
+        }
         AppsCommand::Start { id } => ctx.call("apps.start", json!({ "id": id })).await,
         AppsCommand::Stop { id } => ctx.call("apps.stop", json!({ "id": id })).await,
         AppsCommand::Logs { id, lines, follow } => {

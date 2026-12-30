@@ -64,6 +64,11 @@ pub enum TrayAction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         path: Option<String>,
     },
+    /// Open `https://<app>.ak.localhost:8443<path>` in an app window (falling back to the browser).
+    OpenWindow {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<String>,
+    },
     /// Start the application process if stopped.
     AppStart,
     /// Stop the application process.
@@ -190,12 +195,18 @@ pub fn validate_action(action: &TrayAction) -> std::result::Result<(), &'static 
                 return Err("open_url path must start with '/'");
             }
         }
+        TrayAction::OpenWindow { path: Some(path) } => {
+            if !crate::window::validate_window_path(path) {
+                return Err("open_window path must be a safe relative path starting with '/'");
+            }
+        }
         TrayAction::Event { id, .. } => {
             if id.is_empty() || id.len() > MAX_ID_LEN {
                 return Err("invalid tray event id");
             }
         }
         TrayAction::OpenUrl { path: None }
+        | TrayAction::OpenWindow { path: None }
         | TrayAction::AppStart
         | TrayAction::AppStop
         | TrayAction::AppRestart => {}

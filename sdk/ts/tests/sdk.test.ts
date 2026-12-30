@@ -142,7 +142,23 @@ async function startMockDaemon(expectedToken = 'test-token') {
       case 'desktop.uninstall':
         return { id: params.id, installed: method === 'desktop.install', changed: true }
       case 'apps.open':
-        return { id: params.id, url: 'https://myide.ak.localhost/' }
+        return {
+          id: params.id,
+          url: `https://myide.ak.localhost${typeof params.path === 'string' ? params.path : '/'}`,
+          mode: params.mode ?? 'tab',
+          requestedMode: params.mode ?? 'tab',
+          browser: 'xdg-open',
+          fallback: false,
+        }
+      case 'windows.open':
+        return {
+          id: params.app ?? 'myide',
+          url: `https://myide.ak.localhost${typeof params.path === 'string' ? params.path : '/'}`,
+          mode: params.mode ?? 'app',
+          requestedMode: params.mode ?? 'app',
+          browser: 'chromium',
+          fallback: false,
+        }
       case 'apps.get':
       case 'apps.start':
       case 'apps.stop':
@@ -211,6 +227,22 @@ async function startMockDaemon(expectedToken = 'test-token') {
           ttl: l.ttl,
           remainingMs: l.ttl * 1000,
         }))
+      case 'power.inhibit':
+        return { id: 'pwr-1', ttl: Number(params.ttl ?? 300), backend: 'systemd-logind' }
+      case 'power.renew':
+        return { id: String(params.id), ttl: 300, backend: 'systemd-logind' }
+      case 'power.release':
+        return true
+      case 'power.list':
+        return [
+          {
+            id: 'pwr-1',
+            reason: 'Training',
+            ttl: 300,
+            remainingMs: 299000,
+            backend: 'systemd-logind',
+          },
+        ]
       case 'services.list':
         return ['echo.copy', 'demo.slow']
       case 'services.call':
@@ -538,6 +570,28 @@ describe('@akbuzat/sdk RPC client, leases, events, tray, and backward compatibil
       assert.deepEqual(await client.apps.list(), ['myide', 'postgres'])
       assert.equal((await client.desktop.install('myide')).installed, true)
       assert.equal((await client.apps.open('myide')).id, 'myide')
+      assert.equal(
+        (await client.apps.open('myide', { path: '/settings', mode: 'tab' })).url,
+        'https://myide.ak.localhost/settings'
+      )
+      const win = await client.windows.open({ path: '/editor', mode: 'app', width: 1280, height: 900 })
+      assert.equal(win.url, 'https://myide.ak.localhost/editor')
+      assert.equal(win.mode, 'app')
+      assert.equal(win.fallback, false)
+      assert.deepEqual(trayActions.openWindow('/editor'), { type: 'open_window', path: '/editor' })
+      assert.equal(
+        await client.notifications.show({
+          id: 'job-win',
+          title: 'Done',
+          action: { type: 'open_window', path: '/jobs/42' },
+        }),
+        true
+      )
+      const pwr = await client.power.inhibit('Training', { ttl: 300 })
+      assert.equal(pwr.backend, 'systemd-logind')
+      assert.equal((await client.power.list()).length, 1)
+      assert.equal((await client.power.renew(pwr.id)).id, pwr.id)
+      assert.equal(await client.power.release(pwr.id), true)
       assert.equal((await client.desktop.uninstall('myide')).installed, false)
       assert.equal((await client.apps.start('myide')).running, true)
       assert.equal((await client.apps.stop('myide')).running, false)

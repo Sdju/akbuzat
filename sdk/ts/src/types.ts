@@ -78,6 +78,7 @@ export interface StorageInfo {
 export interface LeaseGrant {
   id: string
   ttl: number
+  preventSleep?: boolean
 }
 
 export interface LeaseInfo {
@@ -85,15 +86,43 @@ export interface LeaseInfo {
   reason: string
   ttl: number
   remainingMs: number
+  preventSleep?: boolean
 }
 
 export interface HoldOptions {
   /** Lease TTL in seconds (1..3600, default 60). */
   ttl?: number
+  /** Also inhibit host system sleep for the lifetime of this hold (requires `power.inhibit`). */
+  preventSleep?: boolean
   /** Target application ID (operator only). */
   app?: string
   /** Optional error callback when automatic renewal fails. */
   onRenewError?: (err: unknown) => void
+}
+
+// ---------------------------------------------------------------------------
+// Power (Sleep Inhibition)
+// ---------------------------------------------------------------------------
+
+export interface PowerGrant {
+  id: string
+  ttl: number
+  backend: string
+}
+
+export interface PowerLeaseInfo {
+  id: string
+  reason: string
+  ttl: number
+  remainingMs: number
+  backend: string
+}
+
+export interface PowerInhibitOptions {
+  /** Lease TTL in seconds (1..3600, default 300). */
+  ttl?: number
+  /** Target application ID (operator only). */
+  app?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -161,6 +190,7 @@ export interface AppConfig {
   container?: ContainerConfig
   compose?: ComposeConfig
   static?: StaticConfig
+  window?: WindowConfig
   tray?: TraySpec
   shortcuts?: Array<{ id: string; keys: string; action: TrayAction; mode?: ShortcutMode }>
   domain?: string
@@ -363,6 +393,7 @@ export type TrayIcon =
 
 export type TrayAction =
   | { type: 'open_url'; path?: string }
+  | { type: 'open_window'; path?: string }
   | { type: 'app_start' }
   | { type: 'app_stop' }
   | { type: 'app_restart' }
@@ -403,11 +434,15 @@ export interface TrayListResponse {
   apps: TrayState[]
 }
 
+export type NotificationAction =
+  | { type: 'open_url'; path: string }
+  | { type: 'open_window'; path: string }
+
 export interface NotificationSpec {
   id: string
   title: string
   body?: string
-  action?: { type: 'open_url'; path: string }
+  action?: NotificationAction
 }
 
 export type ShortcutMode = 'trigger' | 'hold'
@@ -673,4 +708,41 @@ export interface CapabilityStatus {
 export interface SystemCapabilities {
   graphicalSession: boolean
   capabilities: Record<string, CapabilityStatus>
+}
+
+// ---------------------------------------------------------------------------
+// Application Windows (`windows.*` & `apps.open`)
+// ---------------------------------------------------------------------------
+
+export type WindowMode = 'app' | 'tab'
+export type WindowBrowser = 'auto' | 'system' | 'chromium' | 'chrome' | 'brave' | 'edge' | 'vivaldi'
+
+export interface WindowConfig {
+  mode?: WindowMode
+  browser?: WindowBrowser
+  width?: number
+  height?: number
+  profile?: string
+}
+
+export interface WindowOpenOptions {
+  path?: string
+  mode?: WindowMode
+  browser?: WindowBrowser
+  width?: number
+  height?: number
+  profile?: string
+}
+
+export interface WindowOpenForOptions extends WindowOpenOptions {
+  app?: string
+}
+
+export interface WindowOpenResult {
+  id: string
+  url: string
+  mode: WindowMode
+  requestedMode: WindowMode
+  browser: string
+  fallback: boolean
 }

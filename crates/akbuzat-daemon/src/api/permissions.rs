@@ -9,7 +9,7 @@ use akbuzat_core::{
     permissions::{
         is_app_requestable_scope, permissions_changed_topic, scope_matches,
         validate_permission_scope, DIALOGS_OPEN, LAUNCH_RECEIVE, NOTIFICATIONS_SHOW,
-        OPERATOR_SOURCE, PERMISSIONS_REQUESTED_TOPIC, SHORTCUTS_MANAGE, TRAY_MANAGE,
+        OPERATOR_SOURCE, PERMISSIONS_REQUESTED_TOPIC, POWER_INHIBIT, SHORTCUTS_MANAGE, TRAY_MANAGE,
     },
     rpc::{
         required_string, Reply, RpcError, APP_STOPPED, INTERNAL_ERROR, INVALID_PARAMS,
@@ -324,6 +324,7 @@ impl Api {
         let mut is_running = false;
         let mut notify_shortcuts = false;
         let mut clear_tray = false;
+        let mut clear_power = false;
 
         if let Some(session) = session {
             let mut guard = session.lock().unwrap();
@@ -390,9 +391,24 @@ impl Api {
                 {
                     guard.launch.clear_queue();
                 }
+                let still_has_power = guard
+                    .permissions
+                    .iter()
+                    .any(|p| scope_matches(p, POWER_INHIBIT));
+                if !still_has_power
+                    && old_effective
+                        .iter()
+                        .any(|p| scope_matches(p, POWER_INHIBIT))
+                {
+                    guard.clear_power_links();
+                    clear_power = true;
+                }
             }
         }
 
+        if clear_power {
+            self.power.release_app(id).await;
+        }
         if clear_tray {
             let _ = self.tray.clear_dynamic(id);
         }

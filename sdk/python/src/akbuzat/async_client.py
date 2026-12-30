@@ -114,8 +114,31 @@ class _AsyncAppsNamespace:
     async def get(self, app_id: str) -> dict[str, Any]:
         return await self._client.rpc("apps.get", {"id": app_id})
 
-    async def open(self, app_id: str) -> dict[str, Any]:
-        return await self._client.rpc("apps.open", {"id": app_id})
+    async def open(
+        self,
+        app_id: str,
+        *,
+        path: str | None = None,
+        mode: str | None = None,
+        browser: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        profile: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"id": app_id}
+        if path is not None:
+            params["path"] = path
+        if mode is not None:
+            params["mode"] = mode
+        if browser is not None:
+            params["browser"] = browser
+        if width is not None:
+            params["width"] = width
+        if height is not None:
+            params["height"] = height
+        if profile is not None:
+            params["profile"] = profile
+        return await self._client.rpc("apps.open", params)
 
     async def start(self, app_id: str) -> dict[str, Any]:
         return await self._client.rpc("apps.start", {"id": app_id})
@@ -208,10 +231,13 @@ class _AsyncLifecycleNamespace:
         reason: str,
         *,
         ttl: int = 60,
+        prevent_sleep: bool = False,
         app: str | None = None,
         on_renew_error: Callable[[Exception], None] | None = None,
     ) -> AsyncLease:
         params: dict[str, Any] = {"reason": reason, "ttl": ttl}
+        if prevent_sleep:
+            params["preventSleep"] = True
         if app is not None:
             params["app"] = app
         grant: LeaseGrant = await self._client.rpc("lifecycle.hold", params)
@@ -235,6 +261,41 @@ class _AsyncLifecycleNamespace:
         if app is not None:
             params["app"] = app
         return await self._client.rpc("lifecycle.release", params)
+
+
+class _AsyncPowerNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def list(self, *, app: str | None = None) -> list[dict[str, Any]]:
+        params = {"app": app} if app is not None else {}
+        return await self._client.rpc("power.list", params)
+
+    async def inhibit(
+        self,
+        reason: str,
+        *,
+        ttl: int | None = None,
+        app: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"reason": reason}
+        if ttl is not None:
+            params["ttl"] = ttl
+        if app is not None:
+            params["app"] = app
+        return await self._client.rpc("power.inhibit", params)
+
+    async def renew(self, lease_id: str, *, app: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"id": lease_id}
+        if app is not None:
+            params["app"] = app
+        return await self._client.rpc("power.renew", params)
+
+    async def release(self, lease_id: str, *, app: str | None = None) -> bool:
+        params: dict[str, Any] = {"id": lease_id}
+        if app is not None:
+            params["app"] = app
+        return await self._client.rpc("power.release", params)
 
 
 class _AsyncServicesNamespace:
@@ -467,13 +528,56 @@ class _AsyncLaunchNamespace:
         return await self._client.rpc("launch.dispatch", params)
 
 
+class _AsyncWindowsNamespace:
+    def __init__(self, client: AsyncAkbuzatClient) -> None:
+        self._client = client
+
+    async def open(
+        self,
+        *,
+        app: str | None = None,
+        path: str | None = None,
+        mode: str | None = None,
+        browser: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        profile: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if app is not None:
+            params["app"] = app
+        if path is not None:
+            params["path"] = path
+        if mode is not None:
+            params["mode"] = mode
+        if browser is not None:
+            params["browser"] = browser
+        if width is not None:
+            params["width"] = width
+        if height is not None:
+            params["height"] = height
+        if profile is not None:
+            params["profile"] = profile
+        return await self._client.rpc("windows.open", params)
+
+
 class _AsyncNotificationsNamespace:
     def __init__(self, client: AsyncAkbuzatClient) -> None:
         self._client = client
 
-    async def show(self, id: str, title: str, *, body: str = "", path: str | None = None) -> bool:
+    async def show(
+        self,
+        id: str,
+        title: str,
+        *,
+        body: str = "",
+        path: str | None = None,
+        action: dict[str, Any] | None = None,
+    ) -> bool:
         params: dict[str, Any] = {"id": id, "title": title, "body": body}
-        if path is not None:
+        if action is not None:
+            params["action"] = action
+        elif path is not None:
             params["action"] = {"type": "open_url", "path": path}
         return await self._client.rpc("notifications.show", params)
 
@@ -650,6 +754,7 @@ class AsyncAkbuzatClient:
         self.config = _AsyncConfigNamespace(self)
         self.autostart = _AsyncAutostartNamespace(self)
         self.lifecycle = _AsyncLifecycleNamespace(self)
+        self.power = _AsyncPowerNamespace(self)
         self.services = _AsyncServicesNamespace(self)
         self.events = _AsyncEventsNamespace(self)
         self.secrets = _AsyncSecretsNamespace(self)
@@ -658,6 +763,7 @@ class AsyncAkbuzatClient:
         self.dialogs = _AsyncDialogsNamespace(self)
         self.shell = _AsyncShellNamespace(self)
         self.launch = _AsyncLaunchNamespace(self)
+        self.windows = _AsyncWindowsNamespace(self)
         self.notifications = _AsyncNotificationsNamespace(self)
         self.shortcuts = _AsyncShortcutsNamespace(self)
         self.permissions = _AsyncPermissionsNamespace(self)

@@ -350,7 +350,7 @@ impl Api {
 
         // Dependencies can lock this instance too. Recheck under the instance
         // lock afterwards and keep it through enqueue to order concurrent opens.
-        let mut open_browser_url = None;
+        let mut open_browser_req = None;
         let instance_guard = if let Some(instance) = instance {
             let needs_start = !instance.lock().await.running();
             if needs_start
@@ -370,7 +370,18 @@ impl Api {
                     .map_err(|_| START_FAILED)?;
             }
             if guard.app.launch.as_ref().is_some_and(|l| l.open_browser) {
-                open_browser_url = guard.domains.as_ref().and_then(|d| d.primary_url("/"));
+                if let Some(url) = guard.domains.as_ref().and_then(|d| d.primary_url("/")) {
+                    let runtime_dir = self.control.as_ref().map(|c| c.runtime_dir.clone());
+                    open_browser_req = super::windows::ResolvedOpenRequest::build(
+                        &req.id,
+                        url,
+                        guard.app.window.as_ref(),
+                        &akbuzat_core::window::WindowOpenOptions::default(),
+                        akbuzat_core::window::WindowMode::Tab,
+                        runtime_dir.as_deref(),
+                    )
+                    .ok();
+                }
             }
             Some(guard)
         } else {
@@ -397,8 +408,8 @@ impl Api {
         drop(instance_guard);
 
         let mut opened_browser = false;
-        if let Some(url) = open_browser_url {
-            if crate::tray::open::spawn_browser(&url).is_ok() {
+        if let Some(open_req) = open_browser_req {
+            if super::windows::open_window(&open_req).is_ok() {
                 opened_browser = true;
             }
         }

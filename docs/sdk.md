@@ -20,9 +20,11 @@ Akbuzat предоставляет три официальных SDK-пакет�
    - `api.*` (`methods`, `describe`, `schema`) и `self.get`
    - [Запрос прав приложением](api.md#запрос-прав-приложением): в TypeScript — `api.permissions.query(name)`, `request(name, { reason })` и `onChange(handler)`; в Python (sync и asyncio) — `client.permissions.query(name)`, `request(name, reason=...)` и `subscribe_changes()`; в Rust — `permissions_query`, `permissions_request` и `permissions_subscribe_changes`.
    - `apps.*` (`list`, `get`, `start`, `stop`, `logs`, `add`, `remove`) и `config.reload`
-   - [Системное меню](api.md#установка-в-системное-меню) для локального оператора. В TypeScript и Python (sync и asyncio) вызовите `client.desktop.install(id)`, `client.apps.open(id)` и `client.desktop.uninstall(id)`. В Rust доступны `desktop_install`, `apps_open` и `desktop_uninstall`.
+   - [Системное меню](api.md#установка-в-системное-меню) для локального оператора. В TypeScript и Python (sync и asyncio) вызовите `client.desktop.install(id)`, `client.apps.open(id, opts)` и `client.desktop.uninstall(id)`. В Rust доступны `desktop_install`, `apps_open`, `apps_open_with` и `desktop_uninstall`.
+   - [Открытие окон приложений](api.md#открытие-окон-приложений). В TypeScript доступны `client.windows.open(opts)` и `client.apps.open(id, opts)`; в Python (sync и asyncio) — `client.windows.open(...)` и `client.apps.open(id, ...)`; в Rust — `windows_open`, `windows_open_for` и `apps_open_with`.
    - `autostart.*` (`status`, `run`, `set` + удобный `wait`)
-   - `lifecycle.*` (`hold`, `renew`, `release`, `list` + автопродление каждые `ttl / 3` и RAII/context-manager)
+   - `lifecycle.*` (`hold` с опцией `preventSleep`, `renew`, `release`, `list` + автопродление каждые `ttl / 3` и RAII/context-manager)
+   - [Предотвращение сна](api.md#предотвращение-сна-power). В TypeScript доступны `client.power.inhibit(reason, opts)`, `renew(id, app?)`, `release(id, app?)` и `list(app?)`; в Python (sync и asyncio) — `client.power.inhibit(...)`, `renew(...)`, `release(...)` и `list(...)`; в Rust — `power_inhibit`, `power_renew`, `power_release`, `power_list` и `lifecycle_hold_with_sleep`.
    - `services.*` (`list`, `call`, `cancel`, отмена через `AbortSignal` в TS)
    - `events.*` (`emit`, `subscribe`, `unsubscribe`, потоковое чтение по WebSocket)
    - [Секреты приложений](api.md#секреты-приложений). В TypeScript и Python (sync и asyncio) доступны `client.secrets.available()`, `get(name)`, `set(name, value)` и `delete(name)`. В Rust используйте `secrets_available`, `secrets_get`, `secrets_set` и `secrets_delete`. Отсутствие записи при чтении обозначается `null` в TypeScript и `None` в Python и Rust.

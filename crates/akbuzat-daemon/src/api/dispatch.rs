@@ -66,7 +66,10 @@ impl Api {
             "autostart.run" => self.autostart_run(caller, params).await,
             "autostart.set" => self.autostart_set(caller, params).await,
             "config.reload" => self.config_reload(caller).await,
-            m if m.starts_with("lifecycle.") => self.lifecycle_command(caller, m, params),
+            m if m.starts_with("lifecycle.") => self.lifecycle_command(caller, m, params).await,
+            "power.list" | "power.inhibit" | "power.renew" | "power.release" => {
+                self.power_rpc(caller, method, params).await
+            }
             "services.list" => self.services_list(caller),
             "services.cancel" => self.services_cancel(caller, required_string(params, "id")?),
             "services.call" => self.services_call(caller, params).await,
@@ -99,6 +102,7 @@ impl Api {
             "tray.get" => self.tray_get(caller, params),
             "tray.set" => self.tray_set(caller, params),
             "tray.clear" => self.tray_clear(caller, params),
+            "windows.open" => self.windows_rpc(caller, method, params).await,
             _ => Err(STREAM_REQUIRED),
         }
     }
@@ -130,6 +134,7 @@ pub(super) mod tests {
             client: reqwest::Client::new(),
             shortcuts_changed: Default::default(),
             shortcut_capabilities: Default::default(),
+            power: crate::api::power::PowerManager::new(),
             tray: crate::tray::TrayManager::noop(&[]),
             autostart: crate::runtime::autostart::AutostartManager::new(Default::default(), false),
             allowed_ui_hosts: Default::default(),

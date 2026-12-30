@@ -10,6 +10,7 @@ mod events;
 pub(crate) mod launch;
 pub(crate) mod notifications;
 mod permissions;
+pub(crate) mod power;
 mod remote;
 mod remote_proxy;
 mod secrets;
@@ -21,6 +22,7 @@ mod system;
 mod transport;
 mod tray;
 mod ui;
+pub(crate) mod windows;
 
 use crate::{
     config::{Config, HubClientConfig, ResolvedDomains, ServiceConfig},
@@ -162,6 +164,7 @@ pub(crate) struct Api {
     pub(crate) client: reqwest::Client,
     shortcuts_changed: Arc<tokio::sync::Notify>,
     pub(crate) shortcut_capabilities: RwLock<akbuzat_core::shortcut::ShortcutCapabilities>,
+    pub(crate) power: Arc<power::PowerManager>,
     pub(crate) tray: Arc<TrayManager>,
     pub(crate) autostart: Arc<AutostartManager>,
     pub(crate) allowed_ui_hosts: RwLock<HashSet<String>>,
@@ -202,6 +205,7 @@ impl Api {
 
 pub struct RouterBundle {
     pub(crate) shortcuts: shortcuts::Worker,
+    pub(crate) power: power::Worker,
     pub local_router: axum::Router,
     pub container_rpc_router: axum::Router,
     pub events: broadcast::Sender<Value>,
@@ -230,6 +234,7 @@ pub fn router(
         .as_ref()
         .map(|c| c.config.read().unwrap().hub.clone())
         .unwrap_or_default();
+    let power = power::PowerManager::new();
     let api = Arc::new(Api {
         grants: GrantStore::new(dir.join("clients")),
         reg,
@@ -244,6 +249,7 @@ pub fn router(
             .build()?,
         shortcuts_changed: Default::default(),
         shortcut_capabilities: Default::default(),
+        power: power.clone(),
         tray,
         autostart,
         allowed_ui_hosts: RwLock::new(allowed_ui_hosts),
@@ -255,6 +261,7 @@ pub fn router(
     tokio::spawn(remote::watch(api.grants.clone(), api.clone()));
     Ok(RouterBundle {
         shortcuts: shortcuts::start(api.clone()),
+        power: power.start(),
         local_router: transport::router(api.clone()).merge(ui::router(api.clone())),
         container_rpc_router: transport::bearer_only_router(api),
         events,

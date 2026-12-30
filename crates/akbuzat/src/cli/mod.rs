@@ -11,6 +11,7 @@ mod launch;
 mod lifecycle;
 mod meta;
 mod permissions;
+mod power;
 mod remote;
 mod secrets;
 mod services;
@@ -18,6 +19,7 @@ mod shell;
 mod storage;
 mod system;
 mod tray;
+mod windows;
 
 use crate::{
     cli::{
@@ -281,6 +283,18 @@ pub enum RpcCommand {
         command: TrayCommand,
     },
 
+    /// Manage system sleep inhibition leases.
+    Power {
+        #[command(subcommand)]
+        command: power::PowerCommand,
+    },
+
+    /// Open application windows in app mode or default browser tab.
+    Windows {
+        #[command(subcommand)]
+        command: windows::WindowsCommand,
+    },
+
     /// Call any JSON-RPC method directly by full name.
     Call(CallArgs),
 }
@@ -423,6 +437,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         }
         RpcCommand::Autostart { command } => autostart::run(command, ctx).await,
         RpcCommand::Lifecycle { command } => lifecycle::run(command, ctx).await,
+        RpcCommand::Power { command } => power::run(command, ctx).await,
         RpcCommand::Services { command } => services::run(command, ctx).await,
         RpcCommand::Events { command } => events::run(command, ctx).await,
         RpcCommand::Secrets { command } => secrets::run(command, ctx).await,
@@ -468,6 +483,7 @@ pub(crate) async fn run_rpc(command: RpcCommand, ctx: ExecContext<'_>) -> Result
         RpcCommand::Shell { command } => shell::run(command, ctx).await,
         RpcCommand::Launch { command } => launch::run(command, ctx).await,
         RpcCommand::Tray { command } => tray::run(command, ctx).await,
+        RpcCommand::Windows { command } => windows::run(command, ctx).await,
         RpcCommand::Call(args) => meta::run_call(args, ctx).await,
     }
 }

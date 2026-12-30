@@ -25,12 +25,14 @@ pub use akbuzat_core::launch::{
     LaunchDispatchRequest, LaunchInfo, LaunchPayload, ProtocolRegistration, ProtocolStatus,
 };
 pub use akbuzat_core::notification::{Notification, NotificationAction};
+pub use akbuzat_core::power::{PowerGrant, PowerLeaseInfo};
 pub use akbuzat_core::shell::{
     OpenExternalRequest, OpenPathRequest, ShowItemInFolderRequest, TrashItemRequest,
 };
 pub use akbuzat_core::shortcut::{ShortcutCapabilities, ShortcutFeatureSupport, ShortcutMode};
 pub use akbuzat_core::storage::{AppFolder, UserFolder};
 pub use akbuzat_core::system::{CapabilityStatus, SystemCapabilities, SystemInfo};
+pub use akbuzat_core::window::{WindowConfig, WindowMode, WindowOpenOptions, WindowOpenResult};
 pub use client::AkbuzatClient;
 pub use env::{is_running_in_akbuzat, parse_app_endpoint, AkbuzatEnv, AppEndpoint, Credentials};
 pub use error::{rpc_code, SdkError, SdkResult};
@@ -208,7 +210,22 @@ mod tests {
             "desktop.install" | "desktop.uninstall" => Ok(json!({
                 "id": params["id"], "installed": method == "desktop.install", "changed": true
             })),
-            "apps.open" => Ok(json!({"id": params["id"], "url": "https://myide.ak.localhost/"})),
+            "apps.open" => Ok(json!({
+                "id": params["id"],
+                "url": format!("https://myide.ak.localhost{}", params["path"].as_str().unwrap_or("/")),
+                "mode": params["mode"].as_str().unwrap_or("tab"),
+                "requestedMode": params["mode"].as_str().unwrap_or("tab"),
+                "browser": "xdg-open",
+                "fallback": false
+            })),
+            "windows.open" => Ok(json!({
+                "id": params["app"].as_str().unwrap_or("myide"),
+                "url": format!("https://myide.ak.localhost{}", params["path"].as_str().unwrap_or("/")),
+                "mode": params["mode"].as_str().unwrap_or("app"),
+                "requestedMode": params["mode"].as_str().unwrap_or("app"),
+                "browser": "chromium",
+                "fallback": false
+            })),
             "apps.get" | "apps.start" | "apps.stop" => {
                 let app_id = params["id"].as_str().unwrap_or("");
                 if app_id == "missing" {
@@ -293,6 +310,24 @@ mod tests {
                     .collect();
                 Ok(json!(list))
             }
+            "power.inhibit" => Ok(json!({
+                "id": "pwr-1",
+                "ttl": params["ttl"].as_u64().unwrap_or(300),
+                "backend": "systemd-logind",
+            })),
+            "power.renew" => Ok(json!({
+                "id": params["id"].as_str().unwrap_or("pwr-1"),
+                "ttl": 300,
+                "backend": "systemd-logind",
+            })),
+            "power.release" => Ok(json!(true)),
+            "power.list" => Ok(json!([{
+                "id": "pwr-1",
+                "reason": "Training",
+                "ttl": 300,
+                "remainingMs": 299000,
+                "backend": "systemd-logind",
+            }])),
             "services.list" => Ok(json!(["echo.copy"])),
             "services.call" => Ok(params["params"].clone()),
             "services.cancel" => Ok(json!(true)),
@@ -550,6 +585,42 @@ mod tests {
         assert_eq!(client.apps_list().await.unwrap(), vec!["myide", "postgres"]);
         assert!(client.desktop_install("myide").await.unwrap().installed);
         assert_eq!(client.apps_open("myide").await.unwrap().id, "myide");
+        let opened_app = client
+            .apps_open_with(
+                "myide",
+                &WindowOpenOptions {
+                    path: Some("/settings".into()),
+                    mode: Some(WindowMode::Tab),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(opened_app.url, "https://myide.ak.localhost/settings");
+        assert_eq!(opened_app.mode, WindowMode::Tab);
+        let opened_win = client
+            .windows_open(&WindowOpenOptions {
+                path: Some("/editor".into()),
+                mode: Some(WindowMode::App),
+                ..Default::default()
+            })
+            .await
+            .unwrap();
+        assert_eq!(opened_win.url, "https://myide.ak.localhost/editor");
+        assert_eq!(opened_win.mode, WindowMode::App);
+        assert_eq!(
+            client
+                .windows_open_for("myide", &WindowOpenOptions::default())
+                .await
+                .unwrap()
+                .id,
+            "myide"
+        );
+        let pwr = client.power_inhibit("Training", Some(300), None).await.unwrap();
+        assert_eq!(pwr.backend, "systemd-logind");
+        assert_eq!(client.power_list(None).await.unwrap().len(), 1);
+        assert_eq!(client.power_renew(&pwr.id, None).await.unwrap().id, pwr.id);
+        assert!(client.power_release(&pwr.id, None).await.unwrap());
         assert!(!client.desktop_uninstall("myide").await.unwrap().installed);
         assert!(client.apps_start("myide").await.unwrap().running);
         assert!(!client.apps_stop("myide").await.unwrap().running);

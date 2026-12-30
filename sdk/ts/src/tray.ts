@@ -52,6 +52,7 @@ export function trayItem(
 
 export const trayActions = {
   openUrl: (path = '/'): TrayAction => ({ type: 'open_url', path }),
+  openWindow: (path = '/'): TrayAction => ({ type: 'open_window', path }),
   appStart: (): TrayAction => ({ type: 'app_start' }),
   appStop: (): TrayAction => ({ type: 'app_stop' }),
   appRestart: (): TrayAction => ({ type: 'app_restart' }),

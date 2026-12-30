@@ -85,7 +85,7 @@ async fn apply(proxy: &Proxy<'_>, app: &str, active: &mut Active, req: &mut Requ
     Ok(json!(true))
 }
 
-fn signal(active: &mut Active, msg: &zbus::Message) -> Option<String> {
+fn signal(active: &mut Active, msg: &zbus::Message) -> Option<NotificationAction> {
     match msg.member()?.as_str() {
         "NotificationClosed" => {
             let (id, _reason) = msg.body::<(u32, u32)>().ok()?;
@@ -98,8 +98,7 @@ fn signal(active: &mut Active, msg: &zbus::Message) -> Option<String> {
                 return None;
             }
             let entry = active.values_mut().find(|entry| entry.0 == id)?;
-            let NotificationAction::OpenUrl { path } = entry.1.take()?;
-            Some(path)
+            entry.1.take()
         }
         _ => None,
     }
@@ -128,12 +127,25 @@ pub(super) async fn run(
             }
             message = signals.next() => {
                 let Some(msg) = message else { break };
-                let Some(path) = signal(&mut active, &msg) else { continue };
+                let Some(action) = signal(&mut active, &msg) else { continue };
                 let Some(instance) = instance.upgrade() else { break };
                 let guard = instance.lock().await;
                 if rx.is_closed() { break; }
-                if let Some(url) = guard.domains.as_ref().and_then(|d| d.primary_url(&path)) {
-                    crate::tray::open::open_url(&url);
+                match action {
+                    NotificationAction::OpenUrl { path } => {
+                        if let Some(url) = guard.domains.as_ref().and_then(|d| d.primary_url(&path)) {
+                            crate::tray::open::open_url(&url);
+                        }
+                    }
+                    NotificationAction::OpenWindow { path } => {
+                        if let Some(url) = guard.domains.as_ref().and_then(|d| d.primary_url(&path)) {
+                            crate::api::windows::open_app_window_detached(
+                                &guard.app,
+                                url,
+                                guard.runtime_dir.as_deref(),
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -168,7 +180,12 @@ fn click_is_consumed_once_and_close_forgets_id() {
         &(7u32, "default"),
     )
     .unwrap();
-    assert_eq!(signal(&mut active, &click).as_deref(), Some("/jobs/42"));
+    assert_eq!(
+        signal(&mut active, &click),
+        Some(NotificationAction::OpenUrl {
+            path: "/jobs/42".into()
+        })
+    );
     assert_eq!(signal(&mut active, &click), None);
     let close = zbus::Message::signal(
         None::<&str>,

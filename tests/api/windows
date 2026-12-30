@@ -1,0 +1,30 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")/../.."
+cargo build --locked -p akbuzat --bin akbuzat
+root=$(mktemp -d '/tmp/ak-windows.XXXXXXXX')
+rm_bin=$(command -v rm)
+trap '"$rm_bin" -rf -- "$root"' EXIT
+mkdir -p "$root/bin"
+ln -s "$(command -v sh)" "$root/bin/sh"
+ln -s "$(command -v sleep)" "$root/bin/sleep"
+cat > "$root/bin/chromium" <<'SH'
+#!/bin/sh
+printf 'chromium:' >> "$AKBUZAT_TEST_WIN_LOG"
+for arg in "$@"; do
+  printf ' %s' "$arg" >> "$AKBUZAT_TEST_WIN_LOG"
+done
+printf '\n' >> "$AKBUZAT_TEST_WIN_LOG"
+SH
+cat > "$root/bin/xdg-open" <<'SH'
+#!/bin/sh
+printf 'xdg-open: %s\n' "$1" >> "$AKBUZAT_TEST_WIN_LOG"
+SH
+chmod +x "$root/bin/chromium" "$root/bin/xdg-open"
+cargo_bin=$(command -v cargo)
+export AKBUZAT_TEST_WIN_LOG="$root/calls.log"
+export AKBUZAT_TEST_WIN_BIN="$root/bin"
+export DISPLAY=":99"
+unset AKBUZAT_NO_WINDOWS
+export PATH="$root/bin:${CARGO_TARGET_DIR:-$PWD/target}/debug"
+"$cargo_bin" test --locked -p akbuzat-daemon --lib windows_http_cli -- --ignored

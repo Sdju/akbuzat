@@ -372,6 +372,26 @@ pub(crate) async fn dispatch_action(
                 open::open_url(&url);
             }
         }
+        TrayAction::OpenWindow { path } => {
+            let rel = path.as_deref().unwrap_or("/");
+            let instance = reg.read().unwrap().get(&app).cloned();
+            if let Some(instance) = instance {
+                let (cfg, url, runtime_dir) = {
+                    let guard = instance.lock().await;
+                    let url = guard.domains.as_ref().and_then(|d| d.primary_url(rel));
+                    (guard.app.clone(), url, guard.runtime_dir.clone())
+                };
+                if let Some(url) = url {
+                    crate::api::windows::open_app_window_detached(
+                        &cfg,
+                        url,
+                        runtime_dir.as_deref(),
+                    );
+                }
+            } else {
+                open::open_app_url(&app, rel);
+            }
+        }
         TrayAction::AppStart => {
             let reg_clone = reg.clone();
             let app_id = app.clone();

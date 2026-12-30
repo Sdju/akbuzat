@@ -785,6 +785,8 @@ pub struct AppConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<LaunchConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window: Option<akbuzat_core::window::WindowConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tray: Option<TraySpec>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shortcuts: Vec<akbuzat_core::shortcut::Shortcut>,
@@ -897,6 +899,11 @@ impl AppConfig {
             launch
                 .validate()
                 .map_err(|err| format!("invalid launch config for '{}': {err}", self.id))?;
+        }
+        if let Some(window) = &self.window {
+            window
+                .validate()
+                .map_err(|err| format!("invalid window config for '{}': {err}", self.id))?;
         }
         if let Some(spec) = &self.tray {
             spec.validate()

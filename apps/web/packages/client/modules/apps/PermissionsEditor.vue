@@ -30,6 +30,8 @@ const captions: Record<string, string> = {
   "apps.remove": "Удаление приложения",
   "lifecycle.hold": "Удержание своего процесса",
   "lifecycle.list": "Просмотр удержаний",
+  "power.inhibit": "Предотвращение сна",
+  "power.list": "Просмотр блокировок сна",
   "tray.manage": "Управление своим меню",
   "tray.get": "Чтение меню",
   "tray.list": "Обзор трея",
@@ -55,6 +57,7 @@ const captions: Record<string, string> = {
   "shell.showItemInFolder": "Показ в файловом менеджере",
   "shell.trashItem": "Перемещение в корзину",
   "launch.receive": "Повторный запуск и URL-схемы",
+  "windows.open": "Открытие окон приложения",
 };
 function title(scope: string) {
   return scope.startsWith("services.")
@@ -63,7 +66,7 @@ function title(scope: string) {
 }
 function targetsFor(scope: string) {
   if (
-    !/^(apps\.(get|start|stop|logs|remove)|clients\.(qr|revoke)|autostart\.set|tray\.get|lifecycle\.list)\.\*$/.test(
+    !/^(apps\.(get|start|stop|logs|remove)|clients\.(qr|revoke)|autostart\.set|tray\.get|lifecycle\.list|power\.list)\.\*$/.test(
       scope,
     )
   )

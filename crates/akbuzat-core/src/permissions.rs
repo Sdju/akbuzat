@@ -5,6 +5,7 @@ pub const DIALOGS_OPEN: &str = "dialogs.open";
 pub const LAUNCH_RECEIVE: &str = "launch.receive";
 pub const LIFECYCLE_HOLD: &str = "lifecycle.hold";
 pub const NOTIFICATIONS_SHOW: &str = "notifications.show";
+pub const POWER_INHIBIT: &str = "power.inhibit";
 pub const SECRETS_READ: &str = "secrets.read";
 pub const SECRETS_WRITE: &str = "secrets.write";
 pub const SHELL_OPEN_EXTERNAL: &str = "shell.openExternal";
@@ -15,6 +16,7 @@ pub const SHORTCUTS_MANAGE: &str = "shortcuts.manage";
 pub const STORAGE_USER_FOLDERS: &str = "storage.userFolders";
 pub const STORAGE_APP_FOLDERS: &str = "storage.appFolders";
 pub const TRAY_MANAGE: &str = "tray.manage";
+pub const WINDOWS_OPEN: &str = "windows.open";
 pub const OPERATOR_SOURCE: &str = "@operator";
 pub const TRAY_SOURCE: &str = "@tray";
 pub const LAUNCH_SOURCE: &str = "@launch";
@@ -65,6 +67,7 @@ pub fn is_wildcard_target_prefix(prefix: &str) -> bool {
             | "autostart.set"
             | "tray.get"
             | "lifecycle.list"
+            | "power.list"
             | "clients.qr"
             | "clients.revoke"
     )
@@ -89,6 +92,7 @@ pub fn validate_permission_scope(scope: &str) -> bool {
             | "launch.receive"
             | "lifecycle.hold"
             | "notifications.show"
+            | "power.inhibit"
             | "secrets.read"
             | "secrets.write"
             | "shell.openExternal"
@@ -100,6 +104,7 @@ pub fn validate_permission_scope(scope: &str) -> bool {
             | "storage.appFolders"
             | "tray.manage"
             | "tray.list"
+            | "windows.open"
     ) {
         return true;
     }
@@ -210,6 +215,7 @@ mod tests {
             "launch.receive",
             "lifecycle.hold",
             "notifications.show",
+            "power.inhibit",
             "secrets.read",
             "secrets.write",
             "shell.openExternal",
@@ -220,6 +226,7 @@ mod tests {
             "storage.userFolders",
             "storage.appFolders",
             "tray.manage",
+            "windows.open",
             "apps.get.worker",
             "apps.get.*",
             "clients.qr.phone",

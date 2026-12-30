@@ -61,6 +61,10 @@ pub struct LifecycleHoldArgs {
     #[arg(long, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=3600))]
     pub ttl: Option<u64>,
 
+    /// Also inhibit host system sleep for the lifetime of this hold (requires `power.inhibit`).
+    #[arg(long)]
+    pub prevent_sleep: bool,
+
     /// Read additional JSON object parameters from stdin.
     #[arg(long)]
     pub stdin: bool,
@@ -114,6 +118,9 @@ async fn run_hold(hold: LifecycleHoldArgs, ctx: ExecContext<'_>) -> Result<()> {
     }
     if let Some(ttl) = hold.ttl {
         map.insert("ttl".into(), json!(ttl));
+    }
+    if hold.prevent_sleep {
+        map.insert("preventSleep".into(), json!(true));
     }
     let params = Value::Object(map);
 

@@ -57,6 +57,8 @@ pub const PROTOCOL_CONFLICT: RpcError = (
     -32026,
     "URL protocol handler belongs to another application or was modified",
 );
+pub const WINDOWS_UNAVAILABLE: RpcError = (-32027, "window opening unavailable");
+pub const POWER_UNAVAILABLE: RpcError = (-32028, "power inhibition unavailable");
 
 pub const METHODS: &[(&str, &str)] = &[
     ("api.methods", ""),
@@ -79,7 +81,7 @@ pub const METHODS: &[(&str, &str)] = &[
     ("apps.get", "id"),
     ("desktop.install", "id"),
     ("desktop.uninstall", "id"),
-    ("apps.open", "id"),
+    ("apps.open", "id path? mode? browser? width? height? profile?"),
     ("apps.start", "id"),
     ("apps.stop", "id"),
     ("apps.logs", "id tail?"),
@@ -93,9 +95,13 @@ pub const METHODS: &[(&str, &str)] = &[
     ),
     ("config.reload", ""),
     ("lifecycle.list", "app?"),
-    ("lifecycle.hold", "reason ttl? app?"),
+    ("lifecycle.hold", "reason ttl? preventSleep? app?"),
     ("lifecycle.release", "id app?"),
     ("lifecycle.renew", "id app?"),
+    ("power.list", "app?"),
+    ("power.inhibit", "reason ttl? app?"),
+    ("power.release", "id app?"),
+    ("power.renew", "id app?"),
     ("services.list", ""),
     ("services.call", "method params? operation?"),
     ("services.cancel", "id"),
@@ -142,6 +148,10 @@ pub const METHODS: &[(&str, &str)] = &[
         "app? title? tooltip? icon? status? click? items?",
     ),
     ("tray.clear", "app?"),
+    (
+        "windows.open",
+        "app? path? mode? browser? width? height? profile?",
+    ),
 ];
 
 pub fn find_method(method: &str) -> Option<&'static (&'static str, &'static str)> {

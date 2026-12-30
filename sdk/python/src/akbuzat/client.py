@@ -121,8 +121,31 @@ class _AppsNamespace:
     def get(self, app_id: str) -> dict[str, Any]:
         return self._client.rpc("apps.get", {"id": app_id})
 
-    def open(self, app_id: str) -> dict[str, Any]:
-        return self._client.rpc("apps.open", {"id": app_id})
+    def open(
+        self,
+        app_id: str,
+        *,
+        path: str | None = None,
+        mode: str | None = None,
+        browser: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        profile: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"id": app_id}
+        if path is not None:
+            params["path"] = path
+        if mode is not None:
+            params["mode"] = mode
+        if browser is not None:
+            params["browser"] = browser
+        if width is not None:
+            params["width"] = width
+        if height is not None:
+            params["height"] = height
+        if profile is not None:
+            params["profile"] = profile
+        return self._client.rpc("apps.open", params)
 
     def start(self, app_id: str) -> dict[str, Any]:
         return self._client.rpc("apps.start", {"id": app_id})
@@ -216,10 +239,13 @@ class _LifecycleNamespace:
         reason: str,
         *,
         ttl: int = 60,
+        prevent_sleep: bool = False,
         app: str | None = None,
         on_renew_error: Callable[[Exception], None] | None = None,
     ) -> Lease:
         params: dict[str, Any] = {"reason": reason, "ttl": ttl}
+        if prevent_sleep:
+            params["preventSleep"] = True
         if app is not None:
             params["app"] = app
         grant: LeaseGrant = self._client.rpc("lifecycle.hold", params)
@@ -243,6 +269,41 @@ class _LifecycleNamespace:
         if app is not None:
             params["app"] = app
         return self._client.rpc("lifecycle.release", params)
+
+
+class _PowerNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def list(self, *, app: str | None = None) -> list[dict[str, Any]]:
+        params = {"app": app} if app is not None else {}
+        return self._client.rpc("power.list", params)
+
+    def inhibit(
+        self,
+        reason: str,
+        *,
+        ttl: int | None = None,
+        app: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"reason": reason}
+        if ttl is not None:
+            params["ttl"] = ttl
+        if app is not None:
+            params["app"] = app
+        return self._client.rpc("power.inhibit", params)
+
+    def renew(self, lease_id: str, *, app: str | None = None) -> dict[str, Any]:
+        params: dict[str, Any] = {"id": lease_id}
+        if app is not None:
+            params["app"] = app
+        return self._client.rpc("power.renew", params)
+
+    def release(self, lease_id: str, *, app: str | None = None) -> bool:
+        params: dict[str, Any] = {"id": lease_id}
+        if app is not None:
+            params["app"] = app
+        return self._client.rpc("power.release", params)
 
 
 class _ServicesNamespace:
@@ -466,13 +527,56 @@ class _LaunchNamespace:
         return self._client.rpc("launch.dispatch", params)
 
 
+class _WindowsNamespace:
+    def __init__(self, client: AkbuzatClient) -> None:
+        self._client = client
+
+    def open(
+        self,
+        *,
+        app: str | None = None,
+        path: str | None = None,
+        mode: str | None = None,
+        browser: str | None = None,
+        width: int | None = None,
+        height: int | None = None,
+        profile: str | None = None,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {}
+        if app is not None:
+            params["app"] = app
+        if path is not None:
+            params["path"] = path
+        if mode is not None:
+            params["mode"] = mode
+        if browser is not None:
+            params["browser"] = browser
+        if width is not None:
+            params["width"] = width
+        if height is not None:
+            params["height"] = height
+        if profile is not None:
+            params["profile"] = profile
+        return self._client.rpc("windows.open", params)
+
+
 class _NotificationsNamespace:
     def __init__(self, client: AkbuzatClient) -> None:
         self._client = client
 
-    def show(self, id: str, title: str, *, body: str = "", path: str | None = None) -> bool:
+    def show(
+        self,
+        id: str,
+        title: str,
+        *,
+        body: str = "",
+        path: str | None = None,
+        action: dict[str, Any] | None = None,
+    ) -> bool:
         params: dict[str, Any] = {"id": id, "title": title, "body": body}
-        if path is not None:
+        if action is not None:
+            params["action"] = action
+        elif path is not None:
             params["action"] = {"type": "open_url", "path": path}
         return self._client.rpc("notifications.show", params)
 
@@ -660,6 +764,7 @@ class AkbuzatClient:
         self.config = _ConfigNamespace(self)
         self.autostart = _AutostartNamespace(self)
         self.lifecycle = _LifecycleNamespace(self)
+        self.power = _PowerNamespace(self)
         self.services = _ServicesNamespace(self)
         self.events = _EventsNamespace(self)
         self.secrets = _SecretsNamespace(self)
@@ -668,6 +773,7 @@ class AkbuzatClient:
         self.dialogs = _DialogsNamespace(self)
         self.shell = _ShellNamespace(self)
         self.launch = _LaunchNamespace(self)
+        self.windows = _WindowsNamespace(self)
         self.notifications = _NotificationsNamespace(self)
         self.shortcuts = _ShortcutsNamespace(self)
         self.permissions = _PermissionsNamespace(self)

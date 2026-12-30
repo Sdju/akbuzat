@@ -71,7 +71,7 @@ width = 1280
 height = 900
 ```
 
-**Сначала открытие.** Предложить `akbuzat apps open projector --path /settings`, принудительную вкладку через `--browser` и `api.windows.open({ path, mode: "app" })`. Использовать настроенный адрес экземпляра и безопасное разрешение относительного пути. Проверить поиск браузера, `--app`, выбор профиля, размер и запасной запуск системного браузера. Отдельный профиль может не содержать расширение учёта вкладок.
+**Этап 1 (реализовано).** Реализованы секция `[apps.window]` (`mode`, `browser`, `width`, `height`, `profile`), расширение `apps.open` (`--path`, `--browser`, `--mode`, `--window-browser`, `--width`, `--height`, `--profile`), RPC `windows.open` с правом `windows.open`, действие `open_window` для трея, сочетаний и уведомлений, диагностика `windows` в `system.capabilities`, CLI (`akbuzat windows open`, `akbuzat apps open`) и три SDK. Поддержан поиск Chromium/Chrome/Brave/Edge/Vivaldi с `--app=<url>`, `--window-size`, `--profile-directory` / `--user-data-dir` (`isolated`), `--class=akbuzat-<id>` на Linux и автоматическим откатом к системному браузеру (`fallback: true`). Сквозную проверку с подставными `chromium` и `xdg-open` выполняет [tests/api/windows](../../tests/api/windows).
 
 **Позже управление.** Для `focus/hide/close/toggle` нужен устойчивый ID собственного окна. Linux-адаптер Projector использует wmctrl и xdotool. Отдельно проверить ограничения Wayland. На Windows изучить HWND, на macOS — NSRunningApplication. Исследовать существующее расширение Chromium как источник ID окна. PID может относиться к нескольким окнам.
 
@@ -110,9 +110,7 @@ categories = ["Development"]
 
 ## 9. Предотвращение сна
 
-[Удержания Akbuzat](../api.md) уже имеют причину, TTL, продление и снятие. Рассмотреть `api.lifecycle.hold({ reason, ttl: 300, preventSleep: true })` для совмещённой операции или `api.power.inhibit({ reason, ttl: 300 })` с отдельным release. Выбрать один контракт после проверки сценария независимого удержания. Сохранить отдельное право на блокировку сна. Удержание включённого экрана оставить за пределами первой версии.
-
-Варианты для исследования — logind Inhibit или portal, Windows Power Requests, macOS IOPMAssertion.
+**Реализовано для Linux.** Реализованы оба контракта — [независимый API `power.*`](../api.md#предотвращение-сна-power) (`power.inhibit`, `power.renew`, `power.release`, `power.list`) и совмещённый `lifecycle.hold({ preventSleep: true })` поверх него — с отдельным правом `power.inhibit` (плюс `power.list.<id>`), диагностикой `power` в `system.capabilities`, CLI (`akbuzat power`, `akbuzat lifecycle hold --prevent-sleep`) и тремя SDK. Фоновый таймер демона снимает системную блокировку точно по истечении TTL, а также при освобождении последнего держателя, остановке/аварийном выходе приложения, отзыве права `power.inhibit` и завершении демона. При отказе ОС совмещённый `lifecycle.hold({ preventSleep: true })` завершается атомарно с `-32028` (`POWER_UNAVAILABLE`) без создания удержания; обычный `lifecycle.hold` не затрагивает режим сна. На Linux поддержаны `systemd-logind` (`org.freedesktop.login1.Manager.Inhibit`, работает и без графической сессии) с откатом к XDG Desktop Portal (`org.freedesktop.portal.Inhibit`). Изолированные D-Bus-проверки обоих бэкендов выполняет [tests/api/power](../../tests/api/power). Адаптеры Windows (`PowerCreateRequest`/`PowerSetRequest`) и macOS (`IOPMAssertionCreateWithName`) остаются отдельными задачами.
 
 **Приёмка.** Проверить системное состояние при двух держателях, продлении, снятии одного удержания, истечении TTL, аварийном выходе приложения и демона. Обычный `lifecycle.hold` не должен менять режим сна. Согласовать поведение при отказе ОС в совмещённой операции.
 

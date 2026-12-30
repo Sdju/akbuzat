@@ -38,6 +38,9 @@ import type {
   PermissionChangedEvent,
   PermissionQueryResult,
   PermissionRequestResult,
+  PowerGrant,
+  PowerInhibitOptions,
+  PowerLeaseInfo,
   SelfInfo,
   ServiceCallOptions,
   StorageInfo,
@@ -63,6 +66,9 @@ import type {
   UserFolderName,
   AppFolderName,
   TraySpec,
+  WindowOpenForOptions,
+  WindowOpenOptions,
+  WindowOpenResult,
   TrayState,
 } from './types.ts'
 
@@ -190,8 +196,17 @@ export class AkbuzatClient implements Disposable {
     uninstall: (id: string) => this.rpc<DesktopResult>('desktop.uninstall', { id }),
   }
 
+  /**
+   * Application window opening (`windows.*`).
+   */
+  readonly windows = {
+    open: (options: WindowOpenForOptions = {}) =>
+      this.rpc<WindowOpenResult>('windows.open', options as unknown as Params),
+  }
+
   readonly apps = {
-    open: (id: string) => this.rpc<{ id: string, url: string }>('apps.open', { id }),
+    open: (id: string, options: WindowOpenOptions = {}) =>
+      this.rpc<WindowOpenResult>('apps.open', { id, ...options }),
     list: () => this.rpc<string[]>('apps.list'),
     get: (id: string) => this.rpc<AppStatus>('apps.get', { id }),
     start: (id: string) => this.rpc<AppStatus>('apps.start', { id }),
@@ -267,6 +282,26 @@ export class AkbuzatClient implements Disposable {
         await lease.release()
       }
     },
+  }
+
+  /**
+   * System sleep inhibition (`power.*`).
+   */
+  readonly power = {
+    list: (app?: string) =>
+      this.rpc<PowerLeaseInfo[]>('power.list', app === undefined ? {} : { app }),
+    inhibit: (reason: string, ttlOrOptions?: number | PowerInhibitOptions) => {
+      const opts: PowerInhibitOptions =
+        typeof ttlOrOptions === 'number' ? { ttl: ttlOrOptions } : (ttlOrOptions ?? {})
+      const params: Params = { reason }
+      if (opts.ttl !== undefined) params.ttl = opts.ttl
+      if (opts.app !== undefined) params.app = opts.app
+      return this.rpc<PowerGrant>('power.inhibit', params)
+    },
+    renew: (id: string, app?: string) =>
+      this.rpc<PowerGrant>('power.renew', app === undefined ? { id } : { id, app }),
+    release: (id: string, app?: string) =>
+      this.rpc<boolean>('power.release', app === undefined ? { id } : { id, app }),
   }
 
   /**

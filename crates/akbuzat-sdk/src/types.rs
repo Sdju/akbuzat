@@ -78,9 +78,12 @@ pub struct StorageInfo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LeaseGrant {
     pub id: String,
     pub ttl: u64,
+    #[serde(default)]
+    pub prevent_sleep: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,6 +93,8 @@ pub struct LeaseInfo {
     pub reason: String,
     pub ttl: u64,
     pub remaining_ms: u64,
+    #[serde(default)]
+    pub prevent_sleep: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

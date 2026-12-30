@@ -44,16 +44,38 @@ class SelfInfo(TypedDict):
     permissions: list[str]
 
 
-class LeaseGrant(TypedDict):
+class _LeaseGrantRequired(TypedDict):
     id: str
     ttl: int
 
 
-class LeaseInfo(TypedDict):
+class LeaseGrant(_LeaseGrantRequired, total=False):
+    preventSleep: bool
+
+
+class _LeaseInfoRequired(TypedDict):
     id: str
     reason: str
     ttl: int
     remainingMs: int
+
+
+class LeaseInfo(_LeaseInfoRequired, total=False):
+    preventSleep: bool
+
+
+class PowerGrant(TypedDict):
+    id: str
+    ttl: int
+    backend: str
+
+
+class PowerLeaseInfo(TypedDict):
+    id: str
+    reason: str
+    ttl: int
+    remainingMs: int
+    backend: str
 
 
 class AppLogEntry(TypedDict):
@@ -160,6 +182,10 @@ def tray_item(
 
 def tray_action_open_url(path: str = "/") -> dict[str, Any]:
     return {"type": "open_url", "path": path}
+
+
+def tray_action_open_window(path: str = "/") -> dict[str, Any]:
+    return {"type": "open_window", "path": path}
 
 
 def tray_action_app_start() -> dict[str, Any]:

@@ -28,6 +28,7 @@ pub struct Session {
     pub(crate) dialog_granted_paths: Vec<(PathBuf, bool)>,
     pub(crate) launch: crate::api::launch::LaunchState,
     pub(crate) shortcuts: crate::api::shortcuts::Bindings,
+    pub(crate) power_owner: Option<(Arc<crate::api::power::PowerManager>, String)>,
     pub grant_lock: Arc<tokio::sync::RwLock<()>>,
     pub secret_scope: Option<String>,
     pub token: Option<String>,
@@ -44,12 +45,16 @@ struct Lease {
     reason: String,
     ttl: u64,
     expires: Instant,
+    power_id: Option<String>,
 }
 
 impl Session {
     pub fn reset(&mut self) {
         self.launch.reset();
         self.shortcuts.reset();
+        if let Some((power, app_id)) = self.power_owner.take() {
+            power.release_app_sync(&app_id);
+        }
         #[cfg(target_os = "linux")]
         self.notifications.take();
         self.dialog_cancel.take();
@@ -110,12 +115,104 @@ impl Session {
                 "id": id,
                 "reason": lease.reason,
                 "ttl": lease.ttl,
+                "preventSleep": lease.power_id.is_some(),
                 "remainingMs": lease
                     .expires
                     .saturating_duration_since(Instant::now())
                     .as_millis()
             }))
             .collect::<Vec<_>>())
+    }
+
+    pub fn clear_power_links(&mut self) {
+        for lease in self.leases.values_mut() {
+            lease.power_id = None;
+        }
+    }
+
+    pub fn insert_hold(
+        &mut self,
+        owner: &str,
+        reason: &str,
+        ttl: u64,
+        power_id: Option<String>,
+    ) -> Reply {
+        self.expire();
+        if self.token.is_none() {
+            return Err(APP_STOPPED);
+        }
+        if self.leases.len() >= 256 {
+            return Err(LEASE_LIMIT);
+        }
+        let id = token().map_err(|_| INTERNAL_ERROR)?;
+        let prevent_sleep = power_id.is_some();
+        self.leases.insert(
+            id.clone(),
+            Lease {
+                owner: owner.into(),
+                reason: reason.into(),
+                ttl,
+                expires: Instant::now() + Duration::from_secs(ttl),
+                power_id,
+            },
+        );
+        if prevent_sleep {
+            Ok(json!({"id": id, "ttl": ttl, "preventSleep": true}))
+        } else {
+            Ok(json!({"id": id, "ttl": ttl}))
+        }
+    }
+
+    pub fn renew_hold(
+        &mut self,
+        id: &str,
+        owner: &str,
+        admin: bool,
+    ) -> Result<(Value, Option<String>), akbuzat_core::rpc::RpcError> {
+        self.expire();
+        if self.token.is_none() {
+            return Err(APP_STOPPED);
+        }
+        let lease = self
+            .leases
+            .get_mut(id)
+            .filter(|lease| admin || lease.owner == owner)
+            .ok_or(UNKNOWN_LEASE)?;
+        lease.expires = Instant::now() + Duration::from_secs(lease.ttl);
+        let power_id = lease.power_id.clone();
+        let reply = if power_id.is_some() {
+            json!({"id": id, "ttl": lease.ttl, "preventSleep": true})
+        } else {
+            json!({"id": id, "ttl": lease.ttl})
+        };
+        Ok((reply, power_id))
+    }
+
+    pub fn release_hold(
+        &mut self,
+        id: &str,
+        owner: &str,
+        admin: bool,
+    ) -> Result<Option<String>, akbuzat_core::rpc::RpcError> {
+        self.expire();
+        if self.token.is_none() {
+            return Err(APP_STOPPED);
+        }
+        let allowed = self
+            .leases
+            .get(id)
+            .is_some_and(|lease| admin || lease.owner == owner);
+        if !allowed {
+            return Err(UNKNOWN_LEASE);
+        }
+        let removed = self.leases.remove(id).ok_or(UNKNOWN_LEASE)?;
+        Ok(removed.power_id)
+    }
+
+    pub fn clear_lease_power_id(&mut self, id: &str) {
+        if let Some(lease) = self.leases.get_mut(id) {
+            lease.power_id = None;
+        }
     }
 
     pub fn update(&mut self, method: &str, params: &Value, owner: &str, admin: bool) -> Reply {
@@ -133,33 +230,15 @@ impl Session {
                 .map_or(Some(60), Value::as_u64)
                 .filter(|x| (1..=3600).contains(x))
                 .ok_or(INVALID_PARAMS)?;
-            if self.leases.len() >= 256 {
-                return Err(LEASE_LIMIT);
-            }
-            let id = token().map_err(|_| INTERNAL_ERROR)?;
-            self.leases.insert(
-                id.clone(),
-                Lease {
-                    owner: owner.into(),
-                    reason: reason.into(),
-                    ttl,
-                    expires: Instant::now() + Duration::from_secs(ttl),
-                },
-            );
-            return Ok(json!({"id": id, "ttl": ttl}));
+            return self.insert_hold(owner, reason, ttl, None);
         }
         let id = required_string(params, "id")?;
-        let lease = self
-            .leases
-            .get_mut(id)
-            .filter(|lease| admin || lease.owner == owner)
-            .ok_or(UNKNOWN_LEASE)?;
         if method == "lifecycle.release" {
-            self.leases.remove(id);
+            self.release_hold(id, owner, admin)?;
             return Ok(json!(true));
         }
-        lease.expires = Instant::now() + Duration::from_secs(lease.ttl);
-        Ok(json!({"id": id, "ttl": lease.ttl}))
+        let (reply, _) = self.renew_hold(id, owner, admin)?;
+        Ok(reply)
     }
 }
 

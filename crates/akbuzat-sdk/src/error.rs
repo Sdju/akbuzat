@@ -34,6 +34,8 @@ pub mod rpc_code {
     pub const SHELL_UNAVAILABLE: i32 = -32024;
     pub const LAUNCH_UNAVAILABLE: i32 = -32025;
     pub const PROTOCOL_CONFLICT: i32 = -32026;
+    pub const WINDOWS_UNAVAILABLE: i32 = -32027;
+    pub const POWER_UNAVAILABLE: i32 = -32028;
 }
 
 /// Result alias using [`SdkError`].

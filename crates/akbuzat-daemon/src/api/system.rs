@@ -4,9 +4,10 @@ use super::{Api, Caller, Principal};
 use akbuzat_core::{
     crypto::ct_eq,
     permissions::{
-        DIALOGS_OPEN, LAUNCH_RECEIVE, NOTIFICATIONS_SHOW, SECRETS_READ, SECRETS_WRITE,
-        SHELL_OPEN_EXTERNAL, SHELL_OPEN_PATH, SHELL_SHOW_ITEM_IN_FOLDER, SHELL_TRASH_ITEM,
-        SHORTCUTS_MANAGE, STORAGE_APP_FOLDERS, STORAGE_USER_FOLDERS, TRAY_MANAGE,
+        DIALOGS_OPEN, LAUNCH_RECEIVE, NOTIFICATIONS_SHOW, POWER_INHIBIT, SECRETS_READ,
+        SECRETS_WRITE, SHELL_OPEN_EXTERNAL, SHELL_OPEN_PATH, SHELL_SHOW_ITEM_IN_FOLDER,
+        SHELL_TRASH_ITEM, SHORTCUTS_MANAGE, STORAGE_APP_FOLDERS, STORAGE_USER_FOLDERS,
+        TRAY_MANAGE, WINDOWS_OPEN,
     },
     rpc::{Reply, RpcError, PERMISSION_DENIED},
     system::{normalize_locale_tag, CapabilityStatus, SystemCapabilities, SystemInfo},
@@ -33,6 +34,7 @@ struct SystemEnv {
     no_notifications: bool,
     no_dialogs: bool,
     no_shell: bool,
+    no_windows: bool,
     home: Option<PathBuf>,
     xdg_data_home: Option<PathBuf>,
     xdg_config_home: Option<PathBuf>,
@@ -56,6 +58,7 @@ impl SystemEnv {
             desktop_session: non_empty_env("DESKTOP_SESSION"),
             no_dialogs: super::dialogs::disabled(),
             no_shell: super::shell::disabled(),
+            no_windows: super::windows::disabled(),
             no_notifications: env::var_os("AKBUZAT_NO_NOTIFICATIONS").is_some_and(|v| v == "1"),
             home: abs_env("HOME"),
             xdg_data_home: abs_env("XDG_DATA_HOME"),
@@ -217,6 +220,9 @@ struct LinuxDbusProbe {
     secrets: bool,
     portal: bool,
     file_manager: bool,
+    power_available: bool,
+    power_backend: &'static str,
+    power_reason: Option<String>,
 }
 
 #[cfg(target_os = "linux")]
@@ -228,11 +234,18 @@ async fn probe_linux_dbus(env: &SystemEnv) -> LinuxDbusProbe {
 
     const PROBE_TIMEOUT: Duration = Duration::from_millis(1000);
 
+    let mut probe = LinuxDbusProbe::default();
+    let (power_available, power_backend, power_reason) =
+        super::power::probe_backend(env.graphical_session()).await;
+    probe.power_available = power_available;
+    probe.power_backend = power_backend;
+    probe.power_reason = power_reason;
+
     let Ok(Ok(bus)) = timeout(PROBE_TIMEOUT, Connection::session()).await else {
-        return LinuxDbusProbe::default();
+        return probe;
     };
     let Ok(Ok(dbus)) = timeout(PROBE_TIMEOUT, zbus::fdo::DBusProxy::new(&bus)).await else {
-        return LinuxDbusProbe::default();
+        return probe;
     };
 
     let activatable: HashSet<String> = timeout(PROBE_TIMEOUT, dbus.list_activatable_names())
@@ -242,7 +255,6 @@ async fn probe_linux_dbus(env: &SystemEnv) -> LinuxDbusProbe {
         .map(|names| names.into_iter().map(|n| n.as_str().to_owned()).collect())
         .unwrap_or_default();
 
-    let mut probe = LinuxDbusProbe::default();
     for (service, slot) in [
         ("org.freedesktop.Notifications", &mut probe.notifications),
         ("org.freedesktop.secrets", &mut probe.secrets),
@@ -738,6 +750,94 @@ impl Api {
             );
         }
 
+        // 10. windows
+        {
+            let os_supported = cfg!(any(target_os = "linux", target_os = "macos", windows));
+            let chromium =
+                super::windows::find_chromium_browser_in_path("auto", env.path.as_ref());
+            let system_launcher = if cfg!(target_os = "linux") {
+                env.find_executable("xdg-open")
+            } else {
+                os_supported
+            };
+            let (adapter_available, backend, reason) = if !os_supported {
+                (
+                    false,
+                    "none".into(),
+                    Some("unsupported operating system".into()),
+                )
+            } else if env.no_windows {
+                (
+                    false,
+                    "none".into(),
+                    Some("disabled by AKBUZAT_NO_WINDOWS".into()),
+                )
+            } else if !graphical {
+                (
+                    false,
+                    "none".into(),
+                    Some("no graphical session (DISPLAY/WAYLAND_DISPLAY not set)".into()),
+                )
+            } else if let Some((name, _)) = chromium {
+                (true, name, None)
+            } else if system_launcher {
+                (true, super::windows::system_browser_name().into(), None)
+            } else {
+                (
+                    false,
+                    "none".into(),
+                    Some("neither a Chromium browser nor xdg-open was found in PATH".into()),
+                )
+            };
+            let (permitted, perms, granted) =
+                caller.eval(CallerScope::OperatorOrApp, &[WINDOWS_OPEN]);
+            capabilities.insert(
+                "windows".into(),
+                CapabilityStatus::new(
+                    os_supported,
+                    adapter_available,
+                    permitted,
+                    backend,
+                    perms,
+                    granted,
+                    reason,
+                ),
+            );
+        }
+
+        // 11. power
+        {
+            let os_supported = cfg!(target_os = "linux");
+            let (adapter_available, backend, reason) = if !os_supported {
+                (
+                    false,
+                    "none",
+                    Some("unsupported operating system".into()),
+                )
+            } else {
+                let backend = if dbus.power_backend.is_empty() {
+                    "none"
+                } else {
+                    dbus.power_backend
+                };
+                (dbus.power_available, backend, dbus.power_reason.clone())
+            };
+            let (permitted, perms, granted) =
+                caller.eval(CallerScope::OperatorOrApp, &[POWER_INHIBIT]);
+            capabilities.insert(
+                "power".into(),
+                CapabilityStatus::new(
+                    os_supported,
+                    adapter_available,
+                    permitted,
+                    backend,
+                    perms,
+                    granted,
+                    reason,
+                ),
+            );
+        }
+
         SystemCapabilities {
             graphical_session: graphical,
             capabilities,
@@ -830,6 +930,9 @@ mod tests {
             secrets: false,
             portal: true,
             file_manager: false,
+            power_available: true,
+            power_backend: "systemd-logind",
+            power_reason: None,
         };
 
         let app_caller = ResolvedCaller::App {

@@ -12,6 +12,7 @@ pub mod mux;
 pub mod notification;
 pub mod peer;
 pub mod permissions;
+pub mod power;
 pub mod qr;
 pub mod rpc;
 pub mod shell;
@@ -19,6 +20,7 @@ pub mod shortcut;
 pub mod storage;
 pub mod system;
 pub mod tray;
+pub mod window;
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;

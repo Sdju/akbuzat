@@ -65,14 +65,20 @@ impl Api {
             .cloned()
             .ok_or(UNKNOWN_APP)?;
 
-        let open_url = if method == "apps.open" {
+        let open_opts = if method == "apps.open" {
+            Some(super::windows::parse_window_options(params)?)
+        } else {
+            None
+        };
+        let open_url = if let Some(opts) = &open_opts {
+            let rel_path = opts.path.as_deref().unwrap_or("/");
             Some(
                 instance
                     .lock()
                     .await
                     .domains
                     .as_ref()
-                    .and_then(|d| d.primary_url("/"))
+                    .and_then(|d| d.primary_url(rel_path))
                     .ok_or(CONFIG_INVALID)?,
             )
         } else {
@@ -96,10 +102,19 @@ impl Api {
             }
         }
         let mut app = instance.lock().await;
-        if let Some(url) = open_url {
-            crate::tray::open::spawn_browser(&url)
+        if let (Some(url), Some(opts)) = (open_url, open_opts) {
+            let runtime_dir = self.control.as_ref().map(|c| c.runtime_dir.clone());
+            let req = super::windows::ResolvedOpenRequest::build(
+                id,
+                url,
+                app.app.window.as_ref(),
+                &opts,
+                akbuzat_core::window::WindowMode::Tab,
+                runtime_dir.as_deref(),
+            )?;
+            let result = super::windows::open_window(&req)
                 .map_err(|_| akbuzat_core::rpc::DESKTOP_UNAVAILABLE)?;
-            return Ok(json!({"id": id, "url": url}));
+            return Ok(json!(result));
         }
         if method == "apps.stop" {
             app.stop().await;
@@ -399,7 +414,7 @@ impl Api {
         }))
     }
 
-    pub(crate) fn lifecycle_command(
+    pub(crate) async fn lifecycle_command(
         &self,
         caller: &Caller<'_>,
         method: &str,
@@ -422,15 +437,139 @@ impl Api {
             .get(id)
             .cloned()
             .ok_or(UNKNOWN_APP)?;
-        let mut session = session.lock().unwrap();
-        if !delegated
-            && !session
-                .token
-                .as_deref()
-                .is_some_and(|tok| ct_eq(tok.as_bytes(), caller.token.as_bytes()))
+
+        // Verify caller generation before any async work.
         {
-            return Err(PERMISSION_DENIED);
+            let guard = session.lock().unwrap();
+            if !delegated
+                && !guard
+                    .token
+                    .as_deref()
+                    .is_some_and(|tok| ct_eq(tok.as_bytes(), caller.token.as_bytes()))
+            {
+                return Err(PERMISSION_DENIED);
+            }
         }
-        session.update(method, params, caller.token, caller.admin())
+
+        if method == "lifecycle.hold" {
+            let prevent_sleep = match params.get("preventSleep") {
+                None => false,
+                Some(v) => v.as_bool().ok_or(INVALID_PARAMS)?,
+            };
+            if !prevent_sleep {
+                let mut guard = session.lock().unwrap();
+                return guard.update(method, params, caller.token, caller.admin());
+            }
+            if !caller.admin() && !caller.allows(akbuzat_core::permissions::POWER_INHIBIT) {
+                return Err(PERMISSION_DENIED);
+            }
+            let raw_reason = required_string(params, "reason")?;
+            let reason = akbuzat_core::power::validate_reason(raw_reason).ok_or(INVALID_PARAMS)?;
+            let ttl = params
+                .get("ttl")
+                .map_or(Some(60), Value::as_u64)
+                .filter(|x| (1..=3600).contains(x))
+                .ok_or(INVALID_PARAMS)?;
+            let grant_lock = session.lock().unwrap().grant_lock.clone();
+            let _grant = grant_lock.read_owned().await;
+            {
+                let guard = session.lock().unwrap();
+                if guard.token.is_none() {
+                    return Err(akbuzat_core::rpc::APP_STOPPED);
+                }
+                if !delegated {
+                    let token_ok = guard
+                        .token
+                        .as_deref()
+                        .is_some_and(|tok| ct_eq(tok.as_bytes(), caller.token.as_bytes()));
+                    let lifecycle_ok = guard.permissions.iter().any(|p| {
+                        akbuzat_core::permissions::scope_matches(p, LIFECYCLE_HOLD)
+                    });
+                    let power_ok = guard.permissions.iter().any(|p| {
+                        akbuzat_core::permissions::scope_matches(
+                            p,
+                            akbuzat_core::permissions::POWER_INHIBIT,
+                        )
+                    });
+                    if !token_ok || !lifecycle_ok || !power_ok {
+                        return Err(PERMISSION_DENIED);
+                    }
+                }
+            }
+            let grant = self
+                .power
+                .inhibit(id, caller.token, reason.clone(), ttl)
+                .await?;
+            let insert_res = {
+                let mut guard = session.lock().unwrap();
+                if guard.token.is_none() {
+                    Err(akbuzat_core::rpc::APP_STOPPED)
+                } else if !delegated
+                    && (!guard
+                        .token
+                        .as_deref()
+                        .is_some_and(|tok| ct_eq(tok.as_bytes(), caller.token.as_bytes()))
+                        || !guard.permissions.iter().any(|p| {
+                            akbuzat_core::permissions::scope_matches(p, LIFECYCLE_HOLD)
+                        })
+                        || !guard.permissions.iter().any(|p| {
+                            akbuzat_core::permissions::scope_matches(
+                                p,
+                                akbuzat_core::permissions::POWER_INHIBIT,
+                            )
+                        }))
+                {
+                    Err(PERMISSION_DENIED)
+                } else {
+                    let res =
+                        guard.insert_hold(caller.token, &reason, ttl, Some(grant.id.clone()));
+                    if res.is_ok() {
+                        guard.power_owner = Some((self.power.clone(), id.to_owned()));
+                    }
+                    res
+                }
+            };
+            if let Err(err) = insert_res {
+                self.power.release_by_id(id, &grant.id).await;
+                return Err(err);
+            }
+            return insert_res;
+        }
+
+        if method == "lifecycle.release" {
+            let lease_id = required_string(params, "id")?;
+            let power_id = {
+                let mut guard = session.lock().unwrap();
+                guard.release_hold(lease_id, caller.token, caller.admin())?
+            };
+            if let Some(pid) = power_id {
+                self.power.release_by_id(id, &pid).await;
+            }
+            return Ok(json!(true));
+        }
+
+        if method == "lifecycle.renew" {
+            let lease_id = required_string(params, "id")?;
+            let (mut reply, power_id) = {
+                let mut guard = session.lock().unwrap();
+                guard.renew_hold(lease_id, caller.token, caller.admin())?
+            };
+            if let Some(pid) = power_id {
+                if self
+                    .power
+                    .renew(id, &pid, caller.token, caller.admin())
+                    .is_err()
+                {
+                    session.lock().unwrap().clear_lease_power_id(lease_id);
+                    if let Some(obj) = reply.as_object_mut() {
+                        obj.remove("preventSleep");
+                    }
+                }
+            }
+            return Ok(reply);
+        }
+
+        let mut guard = session.lock().unwrap();
+        guard.update(method, params, caller.token, caller.admin())
     }
 }

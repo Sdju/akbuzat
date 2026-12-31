@@ -18,6 +18,7 @@ pub(super) fn disabled() -> bool {
 }
 
 #[derive(Debug, Clone)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) enum DialogRequest {
     PickDirectory(PickDirectoryRequest),
     OpenFiles(OpenFilesRequest),
@@ -37,10 +38,10 @@ impl DialogSlotGuard {
         directory: bool,
     ) -> Result<(), akbuzat_core::rpc::RpcError> {
         let mut guard = self.session.lock().unwrap();
-        if !guard
+        if guard
             .dialog_cancel
             .as_ref()
-            .is_some_and(|(id, _)| *id == self.dialog_id)
+            .is_none_or(|(id, _)| *id != self.dialog_id)
             || !guard
                 .token
                 .as_ref()

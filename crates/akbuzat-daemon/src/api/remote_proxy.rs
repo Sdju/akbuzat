@@ -22,17 +22,16 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    sync::mpsc,
-    time::timeout,
-};
+#[cfg(unix)]
+use tokio::io::AsyncWriteExt;
+use tokio::{io::AsyncReadExt, sync::mpsc, time::timeout};
 
 const MAX_REQUEST_BODY_BYTES: usize = 32 * 1024 * 1024;
 const MAX_WS_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_REQUEST_HEADERS: usize = 128;
 const MAX_REQUEST_PATH_LEN: usize = 8192;
 const REMOTE_ACTIVITY_TTL_SECS: u64 = 120;
+#[cfg_attr(not(unix), allow(dead_code))]
 const UPSTREAM_READ_TIMEOUT: Duration = Duration::from_secs(120);
 
 struct ProxyCallGuard {
@@ -437,6 +436,7 @@ impl SessionCookies {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn handle_http_stream(
     jar: Option<Arc<reqwest::cookie::Jar>>,
     api: Arc<Api>,
@@ -1137,6 +1137,7 @@ async fn send_ws_fragmented(
     true
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn handle_ws_stream(
     jar: Option<Arc<reqwest::cookie::Jar>>,
     api: Arc<Api>,

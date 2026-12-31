@@ -57,6 +57,7 @@ fn abs_env(key: &str) -> Option<PathBuf> {
         .filter(|p| p.is_absolute())
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 fn xdg_dir_key(folder: UserFolder) -> &'static str {
     match folder {
         UserFolder::Downloads => "XDG_DOWNLOAD_DIR",
@@ -79,6 +80,7 @@ fn default_user_subdir(folder: UserFolder) -> &'static str {
 /// - `Some(Some(path))` if the key is present and resolves to a non-home absolute path,
 /// - `Some(None)` if the key is explicitly disabled (points to `$HOME`),
 /// - `None` if the key is not present in the file.
+#[cfg_attr(not(unix), allow(dead_code))]
 fn parse_xdg_user_dirs(content: &str, home: &Path, key: &str) -> Option<Option<PathBuf>> {
     let mut found = None;
     for raw_line in content.lines() {
@@ -131,6 +133,7 @@ fn parse_xdg_user_dirs(content: &str, home: &Path, key: &str) -> Option<Option<P
     found
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 fn unquote_xdg_value(raw: &str) -> Option<String> {
     if let Some(inner) = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
         let mut out = String::with_capacity(inner.len());
@@ -322,7 +325,11 @@ fn path_to_string(path: &Path) -> Result<String, RpcError> {
     path.to_str().map(str::to_owned).ok_or(STORAGE_UNAVAILABLE)
 }
 
-fn ensure_dir_no_symlink(path: &Path, restrict_mode: bool, create: bool) -> Result<(), RpcError> {
+fn ensure_dir_no_symlink(
+    path: &Path,
+    #[cfg_attr(not(unix), allow(unused_variables))] restrict_mode: bool,
+    create: bool,
+) -> Result<(), RpcError> {
     match fs::symlink_metadata(path) {
         Ok(meta) => {
             if !meta.is_dir() {
@@ -334,6 +341,7 @@ fn ensure_dir_no_symlink(path: &Path, restrict_mode: bool, create: bool) -> Resu
         Err(_) => return Err(STORAGE_UNAVAILABLE),
     }
 
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     if restrict_mode {

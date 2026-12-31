@@ -254,8 +254,8 @@ unsafe fn apply_sync(hwnd: HWND, st: &mut ThreadState, app: String, tray: Option
             let display_icon =
                 new_hicon.unwrap_or_else(|| LoadIconW(std::ptr::null_mut(), IDI_APPLICATION));
             if let Some(existing) = st.by_app.get_mut(&app) {
-                let mut data = build_nid(hwnd, existing.uid, display_icon, &resolved.tooltip);
-                Shell_NotifyIconW(NIM_MODIFY, &mut data);
+                let data = build_nid(hwnd, existing.uid, display_icon, &resolved.tooltip);
+                Shell_NotifyIconW(NIM_MODIFY, &data);
                 if let Some(old) = existing.owned_hicon.take() {
                     DestroyIcon(old);
                 }
@@ -264,8 +264,8 @@ unsafe fn apply_sync(hwnd: HWND, st: &mut ThreadState, app: String, tray: Option
             } else {
                 let uid = st.next_uid;
                 st.next_uid = st.next_uid.wrapping_add(1).max(1);
-                let mut data = build_nid(hwnd, uid, display_icon, &resolved.tooltip);
-                Shell_NotifyIconW(NIM_ADD, &mut data);
+                let data = build_nid(hwnd, uid, display_icon, &resolved.tooltip);
+                Shell_NotifyIconW(NIM_ADD, &data);
                 st.by_uid.insert(uid, app.clone());
                 st.by_app.insert(
                     app,
@@ -307,7 +307,7 @@ unsafe fn remove_icon(hwnd: HWND, uid: u32, owned_hicon: Option<HICON>) {
     data.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
     data.hWnd = hwnd;
     data.uID = uid;
-    Shell_NotifyIconW(NIM_DELETE, &mut data);
+    Shell_NotifyIconW(NIM_DELETE, &data);
     if let Some(hicon) = owned_hicon {
         DestroyIcon(hicon);
     }

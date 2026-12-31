@@ -968,6 +968,7 @@ mod tests {
         }
 
         // Notifications: disabled by AKBUZAT_NO_NOTIFICATIONS
+        #[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
         let notifications = &caps.capabilities["notifications"];
         #[cfg(target_os = "linux")]
         {

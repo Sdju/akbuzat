@@ -10,12 +10,12 @@ use std::{
     ffi::{OsStr, OsString},
     os::unix::fs::{symlink, PermissionsExt},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Mutex as AsyncMutex;
 
-static ENV_LOCK: Mutex<()> = Mutex::new(());
+static ENV_LOCK: AsyncMutex<()> = AsyncMutex::const_new(());
 
 struct EnvGuard {
     saved: Vec<(String, Option<OsString>)>,
@@ -147,7 +147,7 @@ async fn requires_matching_scope_and_rejects_remote_and_operator() {
 
 #[tokio::test]
 async fn open_external_validates_schemes_custom_config_and_invokes_xdg_open() {
-    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _lock = ENV_LOCK.lock().await;
     let tmp = temp_dir("open-external");
     let bin_dir = tmp.join("bin");
     fs::create_dir_all(&bin_dir).unwrap();
@@ -275,7 +275,7 @@ async fn open_external_validates_schemes_custom_config_and_invokes_xdg_open() {
 
 #[tokio::test]
 async fn open_path_enforces_allowed_roots_symlink_escape_and_executables() {
-    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _lock = ENV_LOCK.lock().await;
     let tmp = temp_dir("open-path");
     let bin_dir = tmp.join("bin");
     let data_home = tmp.join("xdg-data");
@@ -429,7 +429,7 @@ async fn open_path_enforces_allowed_roots_symlink_escape_and_executables() {
 
 #[tokio::test]
 async fn trash_item_moves_to_xdg_trash_and_preserves_file_when_unavailable() {
-    let _lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _lock = ENV_LOCK.lock().await;
     let tmp = temp_dir("trash-item");
     let bin_dir = tmp.join("bin");
     let data_home = tmp.join("xdg-data");
@@ -557,7 +557,7 @@ async fn shell_http_cli() -> akbuzat_core::Result<()> {
         .output()
         .await?;
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(serde_json::from_slice::<bool>(&out.stdout)?, true);
+    assert!(serde_json::from_slice::<bool>(&out.stdout)?);
 
     let out = tokio::process::Command::new("akbuzat")
         .env("AKBUZAT_API", &url)
@@ -566,7 +566,7 @@ async fn shell_http_cli() -> akbuzat_core::Result<()> {
         .output()
         .await?;
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(serde_json::from_slice::<bool>(&out.stdout)?, true);
+    assert!(serde_json::from_slice::<bool>(&out.stdout)?);
 
     env.set("DISPLAY", None);
     let caps = client.system_capabilities().await?.capabilities;
@@ -583,7 +583,7 @@ async fn shell_http_cli() -> akbuzat_core::Result<()> {
         .output()
         .await?;
     assert!(out.status.success(), "{out:?}");
-    assert_eq!(serde_json::from_slice::<bool>(&out.stdout)?, true);
+    assert!(serde_json::from_slice::<bool>(&out.stdout)?);
     assert!(!report.exists());
 
     // Verify trashed file can be restored from XDG_DATA_HOME/Trash.

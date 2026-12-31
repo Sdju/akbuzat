@@ -600,7 +600,8 @@ async fn launch_http_cli() -> akbuzat_core::Result<()> {
     assert!(mimeapps_after.contains("x-scheme-handler/other=keep.desktop"));
 
     // Cleanly stop the spawned demo process and HTTP server.
-    if let Some(inst) = api.reg.read().unwrap().get("demo").cloned() {
+    let inst = api.reg.read().unwrap().get("demo").cloned();
+    if let Some(inst) = inst {
         inst.lock().await.stop().await;
     }
     server.abort();

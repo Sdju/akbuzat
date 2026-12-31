@@ -32,6 +32,7 @@ use tokio::{
     time::Instant,
 };
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn disabled() -> bool {
     std::env::var_os("AKBUZAT_NO_POWER").is_some_and(|v| v == "1")
 }
@@ -74,6 +75,7 @@ enum ActiveLock {
 }
 
 impl ActiveLock {
+    #[allow(unreachable_patterns)]
     fn backend_name(&self) -> &'static str {
         match self {
             #[cfg(target_os = "linux")]
@@ -85,6 +87,7 @@ impl ActiveLock {
         }
     }
 
+    #[allow(unreachable_patterns)]
     async fn release(self) {
         match self {
             #[cfg(target_os = "linux")]
@@ -461,6 +464,7 @@ impl PowerManager {
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) async fn probe_backend(graphical: bool) -> (bool, &'static str, Option<String>) {
     #[cfg(target_os = "linux")]
     {

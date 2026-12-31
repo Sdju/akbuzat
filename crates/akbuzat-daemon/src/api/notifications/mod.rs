@@ -105,7 +105,7 @@ impl Api {
             #[cfg(not(target_os = "linux"))]
             {
                 let _ = show;
-                return Err(NOTIFICATIONS_UNAVAILABLE);
+                Err(NOTIFICATIONS_UNAVAILABLE)
             }
         }
         #[cfg(target_os = "linux")]

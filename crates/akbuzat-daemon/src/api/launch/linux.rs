@@ -391,19 +391,18 @@ pub(crate) fn register_in(
         publish(&entry_path, Some(&next_desktop), prev_desktop.is_some())
             .map_err(|_| LAUNCH_UNAVAILABLE)?;
     }
-    if mimeapps_changed {
-        if publish(
+    if mimeapps_changed
+        && publish(
             &mimeapps_path,
             Some(&next_mimeapps),
             prev_mimeapps.is_some(),
         )
         .is_err()
-        {
-            if desktop_changed {
-                let _ = publish(&entry_path, prev_desktop.as_deref(), true);
-            }
-            return Err(LAUNCH_UNAVAILABLE);
+    {
+        if desktop_changed {
+            let _ = publish(&entry_path, prev_desktop.as_deref(), true);
         }
+        return Err(LAUNCH_UNAVAILABLE);
     }
     if desktop_changed || mimeapps_changed {
         refresh_desktop_db(&apps_dir);

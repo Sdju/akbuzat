@@ -1,5 +1,6 @@
 use super::*;
 use crate::api::{dispatch::tests::test_api, Principal};
+#[cfg(target_os = "linux")]
 use akbuzat_core::dialog::FileFilter;
 use serde_json::json;
 

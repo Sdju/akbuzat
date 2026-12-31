@@ -49,9 +49,9 @@ fn sender_segment(bus: &Connection) -> Result<String> {
     Ok(name.trim_start_matches(':').replace('.', "_"))
 }
 
-async fn portal_request<'a, B>(
+async fn portal_request<B>(
     bus: &Connection,
-    proxy: &Proxy<'a>,
+    proxy: &Proxy<'_>,
     method: &str,
     build_body: impl FnOnce(String) -> B,
 ) -> Result<(u32, HashMap<String, OwnedValue>)>

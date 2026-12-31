@@ -4,12 +4,14 @@ use crate::{
     api::{Api, Caller, Principal},
     approvals::PendingPermissionRequest,
 };
+#[cfg(target_os = "linux")]
+use akbuzat_core::permissions::NOTIFICATIONS_SHOW;
 use akbuzat_core::{
     crypto::token,
     permissions::{
         is_app_requestable_scope, permissions_changed_topic, scope_matches,
-        validate_permission_scope, DIALOGS_OPEN, LAUNCH_RECEIVE, NOTIFICATIONS_SHOW,
-        OPERATOR_SOURCE, PERMISSIONS_REQUESTED_TOPIC, POWER_INHIBIT, SHORTCUTS_MANAGE, TRAY_MANAGE,
+        validate_permission_scope, DIALOGS_OPEN, LAUNCH_RECEIVE, OPERATOR_SOURCE,
+        PERMISSIONS_REQUESTED_TOPIC, POWER_INHIBIT, SHORTCUTS_MANAGE, TRAY_MANAGE,
     },
     rpc::{
         required_string, Reply, RpcError, APP_STOPPED, INTERNAL_ERROR, INVALID_PARAMS,

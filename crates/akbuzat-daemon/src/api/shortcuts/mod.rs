@@ -232,6 +232,7 @@ impl Api {
     }
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 async fn approved_apps(
     control: Option<Arc<super::RuntimeControl>>,
 ) -> akbuzat_core::Result<HashSet<String>> {
@@ -349,12 +350,14 @@ impl Binding {
         }
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) async fn fire(self, api: Arc<Api>, until: Instant) {
         let control = api.control.clone();
         self.fire_with_grants(api, until, approved_apps(control))
             .await;
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(super) async fn release(self, api: Arc<Api>, until: Instant, reason: &'static str) {
         if self.spec.mode != ShortcutMode::Hold || Instant::now() >= until {
             return;
@@ -406,6 +409,7 @@ impl Binding {
         );
     }
 
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     async fn fire_with_grants(
         mut self,
         api: Arc<Api>,
